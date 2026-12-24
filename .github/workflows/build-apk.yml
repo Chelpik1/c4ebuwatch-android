@@ -1,0 +1,67 @@
+name: Build c4ebuwatch Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK_DIR" ]; then SDK_DIR="/usr/local/lib/android/sdk"; fi
+          echo "ANDROID_HOME=$SDK_DIR" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> $GITHUB_ENV
+          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "platforms;android-33" "build-tools;33.0.2"
+
+      - name: Download Static TTF Fonts (Unbounded, Inter, JetBrains Mono)
+        run: |
+          mkdir -p app/src/main/assets/fonts
+          download_ttf() {
+            local out="app/src/main/assets/fonts/$1"
+            local gf_v1="$2"
+            local gh_url="$3"
+            local css
+            css=$(curl -fsSL -A "Mozilla/5.0 (Linux; U; Android 2.2; en-us) AppleWebKit/533.1 (KHTML, like Gecko) Version/4.0 Mobile Safari/533.1" "https://fonts.googleapis.com/css?family=${gf_v1}&subset=cyrillic,latin" || true)
+            local url
+            url=$(echo "$css" | grep -oE 'https://fonts\.gstatic\.com/[^)]+\.ttf' | head -n 1 || true)
+            if [ -n "$url" ]; then
+              curl -fsSL "$url" -o "$out" || true
+            fi
+            if [ ! -f "$out" ] || [ $(wc -c < "$out") -lt 10000 ]; then
+              curl -fsSL "$gh_url" -o "$out" || true
+            fi
+            ls -lh "$out" || true
+          }
+          download_ttf "Unbounded-ExtraBold.ttf" "Unbounded:800" "https://raw.githubusercontent.com/google/fonts/main/ofl/unbounded/static/Unbounded-ExtraBold.ttf"
+          download_ttf "Unbounded-Bold.ttf" "Unbounded:700" "https://raw.githubusercontent.com/google/fonts/main/ofl/unbounded/static/Unbounded-Bold.ttf"
+          download_ttf "Inter-Regular.ttf" "Inter:400" "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/static/Inter_18pt-Regular.ttf"
+          download_ttf "Inter-Bold.ttf" "Inter:700" "https://raw.githubusercontent.com/google/fonts/main/ofl/inter/static/Inter_18pt-Bold.ttf"
+          download_ttf "JetBrainsMono-Medium.ttf" "JetBrains+Mono:500" "https://raw.githubusercontent.com/google/fonts/main/ofl/jetbrainsmono/static/JetBrainsMono-Medium.ttf"
+
+      - name: Setup Gradle 7.6.4
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 7.6.4
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: c4ebuwatch-android-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
