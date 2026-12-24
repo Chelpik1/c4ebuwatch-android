@@ -115,6 +115,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        final ResourceIntegrityChecker.CheckReport resReport = ResourceIntegrityChecker.runOnceIfNeeded(this);
         FontHelper.init(this);
         setContentView(R.layout.activity_main);
 
@@ -154,6 +155,17 @@ public class MainActivity extends Activity {
 
         applyTheme();
         loadCatalog(true);
+        if (savedInstanceState == null) {
+            showLaunchSplash();
+        }
+        if (resReport.ran && !resReport.ok) {
+            Toast.makeText(this, "Проверка ресурсов: подключены резервные фолбэки", Toast.LENGTH_LONG).show();
+        }
+        executor.execute(new Runnable() {
+            @Override public void run() {
+                ReleaseWatchStore.checkPendingReleases(MainActivity.this);
+            }
+        });
     }
 
     @Override
@@ -499,26 +511,243 @@ public class MainActivity extends Activity {
         if (dlAdapter != null) dlAdapter.notifyDataSetChanged();
     }
 
+    private void showLaunchSplash() {
+        try {
+            final ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+            final ThemeManager.Palette p = ThemeManager.current(this);
+            final LinearLayout splash = new LinearLayout(this);
+            splash.setOrientation(LinearLayout.VERTICAL);
+            splash.setGravity(Gravity.CENTER);
+            splash.setBackgroundColor(p.bg);
+            splash.setClickable(true);
+            splash.setLayoutParams(new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+            final TextView logo = new TextView(this);
+            logo.setText(ThemeManager.makeBrandSpannable(this));
+            logo.setTextSize(34);
+            logo.setAlpha(0f);
+            logo.setScaleX(0.82f);
+            logo.setScaleY(0.82f);
+            FontHelper.brand(logo);
+            splash.addView(logo);
+
+            final TextView sub = new TextView(this);
+            sub.setText("KODIK • P2P • БЕЗ ЛИМИТОВ");
+            sub.setTextSize(10.5f);
+            sub.setLetterSpacing(0.18f);
+            sub.setTextColor(p.muted);
+            sub.setAlpha(0f);
+            sub.setTranslationY(ThemeManager.dp(this, 10));
+            FontHelper.mono(sub);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = (int) ThemeManager.dp(this, 10);
+            sub.setLayoutParams(slp);
+            splash.addView(sub);
+
+            final BouncingDotsView dots = new BouncingDotsView(this);
+            dots.setDotColor(p.accent);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(
+                (int) ThemeManager.dp(this, 60), (int) ThemeManager.dp(this, 18));
+            dlp.topMargin = (int) ThemeManager.dp(this, 22);
+            dots.setLayoutParams(dlp);
+            dots.setAnimating(true);
+            splash.addView(dots);
+
+            decor.addView(splash);
+
+            logo.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(420)
+                .setInterpolator(new OvershootInterpolator(1.4f))
+                .start();
+            sub.animate().alpha(1f).translationY(0f)
+                .setStartDelay(160)
+                .setDuration(320)
+                .setInterpolator(new DecelerateInterpolator())
+                .start();
+
+            ui.postDelayed(new Runnable() {
+                @Override public void run() {
+                    splash.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f)
+                        .setDuration(280)
+                        .withEndAction(new Runnable() {
+                            @Override public void run() {
+                                dots.setAnimating(false);
+                                decor.removeView(splash);
+                            }
+                        }).start();
+                }
+            }, 950);
+        } catch (Throwable ignored) {}
+    }
+
     private void showSettingsModal() {
-        int n = ThemeManager.THEMES.length;
-        String[] opts = new String[n + 1];
-        int[] sw = new int[n + 1];
+        final int n = ThemeManager.THEMES.length;
+        String[] opts = new String[n + 4];
+        int[] sw = new int[n + 4];
         for (int i = 0; i < n; i++) { opts[i] = ThemeManager.THEMES[i].name; sw[i] = ThemeManager.THEMES[i].accent; }
         boolean allow4k = Config.isAllow4kHevc(this);
+        boolean autoSkip = AdSkipStore.isAutoSkipEnabled(this);
         opts[n] = "Показывать 4K / HEVC: " + (allow4k ? "ВКЛ" : "ВЫКЛ");
         sw[n] = allow4k ? 0xFF34D399 : 0xFF64748B;
-        StyledModal.showChoice(this, "Оформление и торренты", opts, ThemeManager.getIndex(this), sw,
+        opts[n + 1] = "Автоскип меток рекламы: " + (autoSkip ? "ВКЛ" : "ВЫКЛ");
+        sw[n + 1] = autoSkip ? 0xFF34D399 : 0xFF64748B;
+        opts[n + 2] = "Анонсы и новости (КП + Shikimori)";
+        sw[n + 2] = 0xFF818CF8;
+        opts[n + 3] = "Проверить зеркала (пинг)";
+        sw[n + 3] = 0xFFF59E0B;
+
+        StyledModal.showChoice(this, "Оформление и функции", opts, ThemeManager.getIndex(this), sw,
             new StyledModal.OnPickListener() {
                 @Override public void onPick(int idx) {
-                    if (idx == ThemeManager.THEMES.length) {
+                    if (idx == n) {
                         Config.setAllow4kHevc(MainActivity.this, !Config.isAllow4kHevc(MainActivity.this));
                         Toast.makeText(MainActivity.this, "Сохранено", Toast.LENGTH_SHORT).show();
+                    } else if (idx == n + 1) {
+                        boolean next = !AdSkipStore.isAutoSkipEnabled(MainActivity.this);
+                        AdSkipStore.setAutoSkipEnabled(MainActivity.this, next);
+                        Toast.makeText(MainActivity.this, next ? "Автоскип включён" : "Автоскип выключен", Toast.LENGTH_SHORT).show();
+                    } else if (idx == n + 2) {
+                        showNewsModal();
+                    } else if (idx == n + 3) {
+                        Toast.makeText(MainActivity.this, "Проверяем зеркала...", Toast.LENGTH_SHORT).show();
+                        executor.execute(new Runnable() {
+                            @Override public void run() {
+                                final String report = DirectTrackerClient.pingMirrors();
+                                ui.post(new Runnable() {
+                                    @Override public void run() {
+                                        showSimpleInfoDialog("Пинг зеркал", report);
+                                    }
+                                });
+                            }
+                        });
                     } else {
                         ThemeManager.setIndex(MainActivity.this, idx);
                         applyTheme();
                     }
                 }
             });
+    }
+
+    private void showSimpleInfoDialog(String title, String body) {
+        final Dialog dlg = StyledModal.createBase(this);
+        ThemeManager.Palette p = ThemeManager.current(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) ThemeManager.dp(this, 18);
+        root.setPadding(pad, pad, pad, pad);
+        root.setBackground(ThemeManager.makeModalBg(this));
+
+        TextView tvT = new TextView(this);
+        tvT.setText(title); tvT.setTextSize(17); tvT.setTextColor(p.text); FontHelper.display(tvT);
+        root.addView(tvT);
+
+        TextView tvB = new TextView(this);
+        tvB.setText(body); tvB.setTextSize(12.5f); tvB.setTextColor(p.textSecondary);
+        tvB.setLineSpacing(ThemeManager.dp(this, 4), 1f);
+        FontHelper.mono(tvB);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = (int) ThemeManager.dp(this, 12);
+        blp.bottomMargin = (int) ThemeManager.dp(this, 14);
+        tvB.setLayoutParams(blp);
+        root.addView(tvB);
+
+        TextView btnOk = new TextView(this);
+        btnOk.setText("ГОТОВО"); btnOk.setTextSize(12); btnOk.setGravity(Gravity.CENTER);
+        btnOk.setTextColor(p.primaryBtnText); btnOk.setBackground(ThemeManager.makeButton(this, true));
+        int bp = (int) ThemeManager.dp(this, 10);
+        btnOk.setPadding(bp, bp, bp, bp); FontHelper.bold(btnOk);
+        btnOk.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { dlg.dismiss(); } });
+        root.addView(btnOk);
+
+        StyledModal.showCentered(dlg, root, 420);
+    }
+
+    private void showNewsModal() {
+        final Dialog dlg = StyledModal.createBase(this);
+        final ThemeManager.Palette p = ThemeManager.current(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) ThemeManager.dp(this, 18);
+        root.setPadding(pad, pad, pad, pad);
+        root.setBackground(ThemeManager.makeModalBg(this));
+
+        TextView tvT = new TextView(this);
+        tvT.setText("Анонсы и новости"); tvT.setTextSize(17); tvT.setTextColor(p.text); FontHelper.display(tvT);
+        root.addView(tvT);
+
+        ScrollView sv = new ScrollView(this);
+        sv.setLayoutParams(new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, (int) (getResources().getDisplayMetrics().heightPixels * 0.56f)));
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        TextView loading = new TextView(this);
+        loading.setText("Загружаем премьеры Кинопоиска и новости Shikimori...");
+        loading.setTextColor(p.muted); loading.setTextSize(12); FontHelper.body(loading);
+        loading.setPadding(0, (int) ThemeManager.dp(this, 12), 0, 0);
+        list.addView(loading);
+        sv.addView(list);
+        root.addView(sv);
+
+        StyledModal.showCentered(dlg, root, 480);
+
+        executor.execute(new Runnable() {
+            @Override public void run() {
+                final List<NewsFeedClient.NewsItem> news = NewsFeedClient.fetchAll();
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        list.removeAllViews();
+                        if (news.isEmpty()) {
+                            TextView em = new TextView(MainActivity.this);
+                            em.setText("Не удалось загрузить ленту. Попробуй позже.");
+                            em.setTextColor(p.muted); em.setTextSize(12); FontHelper.body(em);
+                            list.addView(em);
+                            return;
+                        }
+                        int cp = (int) ThemeManager.dp(MainActivity.this, 11);
+                        for (final NewsFeedClient.NewsItem n : news) {
+                            LinearLayout card = new LinearLayout(MainActivity.this);
+                            card.setOrientation(LinearLayout.VERTICAL);
+                            card.setPadding(cp, cp, cp, cp);
+                            card.setBackground(ThemeManager.makeCard(MainActivity.this));
+                            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                            clp.topMargin = (int) ThemeManager.dp(MainActivity.this, 8);
+                            card.setLayoutParams(clp);
+
+                            TextView b = new TextView(MainActivity.this);
+                            b.setText(n.badge + (n.date.isEmpty() ? "" : " • " + n.date));
+                            b.setTextSize(9.5f); b.setTextColor(p.accent); FontHelper.mono(b);
+                            card.addView(b);
+
+                            TextView nt = new TextView(MainActivity.this);
+                            nt.setText(n.title); nt.setTextSize(13); nt.setTextColor(p.text); FontHelper.bold(nt);
+                            card.addView(nt);
+
+                            if (!n.subtitle.isEmpty()) {
+                                TextView ns = new TextView(MainActivity.this);
+                                ns.setText(n.subtitle); ns.setTextSize(11.5f); ns.setTextColor(p.textSecondary); FontHelper.body(ns);
+                                card.addView(ns);
+                            }
+
+                            if (!n.kpId.isEmpty()) {
+                                card.setOnClickListener(new View.OnClickListener() {
+                                    @Override public void onClick(View v) {
+                                        dlg.dismiss();
+                                        Intent i = new Intent(MainActivity.this, DetailActivity.class);
+                                        i.putExtra("item", NewsFeedClient.toTitleItem(n));
+                                        startActivity(i);
+                                    }
+                                });
+                            }
+                            list.addView(card);
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private void showFiltersModal() {

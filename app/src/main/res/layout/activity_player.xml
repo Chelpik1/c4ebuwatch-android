@@ -51,6 +51,23 @@
             android:layout_marginTop="8dp" />
     </LinearLayout>
 
+        <!-- Floating Ad / Opening / Ending Skip Button -->
+    <TextView
+        android:id="@+id/btnSkipSegment"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginRight="22dp"
+        android:layout_marginBottom="102dp"
+        android:paddingLeft="18dp"
+        android:paddingRight="18dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
+        android:text="ПРОПУСТИТЬ »"
+        android:textSize="12sp"
+        android:textColor="#09090B"
+        android:visibility="gone" />
+
     <!-- Custom sleek theme-matched HUD Overlay -->
     <LinearLayout
         android:id="@+id/hudOverlay"
@@ -103,6 +120,19 @@
                     android:textSize="10.5sp"
                     android:singleLine="true" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/btnMarkAd"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="МЕТКА"
+                android:textColor="#FFFFFF"
+                android:textSize="10.5sp"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:paddingTop="7dp"
+                android:paddingBottom="7dp"
+                android:layout_marginRight="8dp" />
 
             <TextView
                 android:id="@+id/btnHudAspect"

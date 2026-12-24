@@ -169,6 +169,16 @@
                         android:textSize="13sp"
                         android:padding="13dp" />
                 </LinearLayout>
+                <TextView
+                    android:id="@+id/btnWaitRelease"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="🔔  ЖДУ РЕЛИЗ НА ТОРРЕНТАХ"
+                    android:textSize="11.5sp"
+                    android:padding="10dp"
+                    android:layout_marginTop="10dp" />
+
             </LinearLayout>
 
             <!-- Status Line -->
@@ -223,6 +233,15 @@
                     android:paddingTop="10dp"
                     android:paddingBottom="10dp" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvVpnBanner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="11.5sp"
+                android:padding="11dp"
+                android:layout_marginBottom="10dp"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:id="@+id/torrentsContainer"

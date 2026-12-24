@@ -71,6 +71,11 @@ public final class LocalTorrentEngine {
         return key == null ? null : entries.get(key);
     }
 
+    public static String getStreamUrl(String key, int fileIdx) {
+        if (key == null || key.isEmpty() || httpPort <= 0) return "";
+        return "http://127.0.0.1:" + httpPort + "/stream/" + key + "/" + fileIdx;
+    }
+
     public static File getStorageDir(Context ctx, boolean keepPermanent) {
         if (keepPermanent) {
             File ext = ctx.getExternalFilesDir(Environment.DIRECTORY_MOVIES);
@@ -128,10 +133,10 @@ public final class LocalTorrentEngine {
                 return res;
             }
             TorrentInfo ti = TorrentInfo.bdecode(data);
-            String key = ti.infoHashV1().toHex();
+            String key = ti.infoHash().toHex();
 
             session.download(ti, saveDir);
-            TorrentHandle th = session.find(ti.infoHashV1());
+            TorrentHandle th = session.find(ti.infoHash());
             if (th == null) {
                 res.error = "Не удалось запустить торрент-сессию";
                 return res;

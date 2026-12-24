@@ -33,6 +33,8 @@ public final class WatchHistoryStore {
         public String imdbId = "";
         public String tmdbId = "";
         public int year = 0;
+        public String sourceType = "torrent";
+        public String kodikLink = "";
 
         public int getPercent() {
             if (duration <= 0) return 0;
@@ -78,6 +80,8 @@ public final class WatchHistoryStore {
                 e.imdbId = o.optString("imdbId", "");
                 e.tmdbId = o.optString("tmdbId", "");
                 e.year = o.optInt("year", 0);
+                e.sourceType = o.optString("sourceType", "torrent");
+                e.kodikLink = o.optString("kodikLink", "");
                 if (!e.id.isEmpty()) out.add(e);
             }
         } catch (Throwable ignored) {}
@@ -126,6 +130,7 @@ public final class WatchHistoryStore {
                 o.put("currentTime", e.currentTime); o.put("duration", e.duration);
                 o.put("updatedAt", e.updatedAt); o.put("kpId", e.kpId);
                 o.put("imdbId", e.imdbId); o.put("tmdbId", e.tmdbId); o.put("year", e.year);
+                o.put("sourceType", e.sourceType); o.put("kodikLink", e.kodikLink);
                 arr.put(o);
             }
             ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply();

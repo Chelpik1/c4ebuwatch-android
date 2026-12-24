@@ -30,6 +30,7 @@ public final class JacRedClient {
         public boolean isHevc = false;
         public String voice = "";
         public String tracker = "JacRed";
+        public String adWarning = "";
     }
 
     private static final long CACHE_TTL_MS = 12L * 60L * 1000L;
@@ -163,6 +164,7 @@ public final class JacRedClient {
                 Matcher vm = voicePat.matcher(title);
                 ti.voice = vm.find() ? vm.group(1) : "Оригинал / MVO";
             }
+            ti.adWarning = AdSkipStore.detectAdInTitle(title);
             out.add(ti);
         }
 
