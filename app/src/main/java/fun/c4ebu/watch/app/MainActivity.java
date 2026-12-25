@@ -249,6 +249,7 @@ public class MainActivity extends Activity {
         }
         executor.execute(new Runnable() {
             @Override public void run() {
+                LocalTorrentEngine.ensureStarted();
                 lastIpRegion = VpnHelper.checkIpRegion(MainActivity.this, false);
                 ReleaseWatchStore.checkPendingReleases(MainActivity.this);
             }
@@ -1019,6 +1020,16 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams srlp = (LinearLayout.LayoutParams) skipRow.getLayoutParams();
         srlp.topMargin = (int) ThemeManager.dp(this, 8);
         playCard.addView(skipRow);
+
+        final String tsUrl = Config.getTorrServerUrl(this);
+        View tsRow = makeToggleRow("TorrServer VPS (опционально)",
+            tsUrl.isEmpty() ? "Встроенный P2P" : tsUrl.replace("http://", "").replace("https://", ""),
+            !tsUrl.isEmpty(), new View.OnClickListener() {
+                @Override public void onClick(View v) { showTorrServerDialog(); }
+            });
+        LinearLayout.LayoutParams tslp = (LinearLayout.LayoutParams) tsRow.getLayoutParams();
+        tslp.topMargin = (int) ThemeManager.dp(this, 8);
+        playCard.addView(tsRow);
         settingsList.addView(playCard);
 
         // 3. IP Region & Mirrors Card
@@ -1405,6 +1416,97 @@ public class MainActivity extends Activity {
                     if (NAV_SETTINGS.equals(currentNav)) renderSettingsScreen();
                 }
             });
+    }
+
+    private void showTorrServerDialog() {
+        final Dialog dlg = StyledModal.createBase(this);
+        ThemeManager.Palette p = ThemeManager.current(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) ThemeManager.dp(this, 18);
+        root.setPadding(pad, pad, pad, pad);
+        root.setBackground(ThemeManager.makeModalBg(this));
+
+        TextView tvT = new TextView(this);
+        tvT.setText("TorrServer VPS");
+        tvT.setTextSize(17);
+        tvT.setTextColor(p.text);
+        FontHelper.display(tvT);
+        root.addView(tvT);
+
+        TextView tvHint = new TextView(this);
+        tvHint.setText("Укажи URL своего TorrServer (например http://IP:8090) для мгновенного стрима без P2P на телефоне, или оставь пустым для встроенного P2P.");
+        tvHint.setTextSize(12);
+        tvHint.setTextColor(p.textSecondary);
+        FontHelper.body(tvHint);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.topMargin = (int) ThemeManager.dp(this, 8);
+        hlp.bottomMargin = (int) ThemeManager.dp(this, 12);
+        tvHint.setLayoutParams(hlp);
+        root.addView(tvHint);
+
+        final EditText etUrl = new EditText(this);
+        etUrl.setHint("http://1.2.3.4:8090");
+        etUrl.setText(Config.getTorrServerUrl(this));
+        etUrl.setSingleLine(true);
+        etUrl.setTextSize(13);
+        etUrl.setTextColor(p.text);
+        etUrl.setHintTextColor(p.muted);
+        etUrl.setBackground(ThemeManager.makeInput(this));
+        int ep = (int) ThemeManager.dp(this, 11);
+        etUrl.setPadding(ep, ep, ep, ep);
+        FontHelper.mono(etUrl);
+        root.addView(etUrl);
+
+        final EditText etAuth = new EditText(this);
+        etAuth.setHint("Логин:пароль (если есть)");
+        etAuth.setText(Config.getTorrServerAuth(this));
+        etAuth.setSingleLine(true);
+        etAuth.setTextSize(13);
+        etAuth.setTextColor(p.text);
+        etAuth.setHintTextColor(p.muted);
+        etAuth.setBackground(ThemeManager.makeInput(this));
+        etAuth.setPadding(ep, ep, ep, ep);
+        FontHelper.mono(etAuth);
+        LinearLayout.LayoutParams aulp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        aulp.topMargin = (int) ThemeManager.dp(this, 8);
+        aulp.bottomMargin = (int) ThemeManager.dp(this, 14);
+        etAuth.setLayoutParams(aulp);
+        root.addView(etAuth);
+
+        LinearLayout acts = new LinearLayout(this);
+        acts.setOrientation(LinearLayout.HORIZONTAL);
+        TextView btnClear = makeActionBtn("ВСТРОЕННЫЙ P2P", false);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        clp.rightMargin = (int) ThemeManager.dp(this, 8);
+        btnClear.setLayoutParams(clp);
+        btnClear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Config.setTorrServerUrl(MainActivity.this, "");
+                Config.setTorrServerAuth(MainActivity.this, "");
+                dlg.dismiss();
+                renderSettingsScreen();
+                Toast.makeText(MainActivity.this, "Используется встроенный P2P", Toast.LENGTH_SHORT).show();
+            }
+        });
+        acts.addView(btnClear);
+
+        TextView btnSave = makeActionBtn("СОХРАНИТЬ", true);
+        btnSave.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        btnSave.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Config.setTorrServerUrl(MainActivity.this, etUrl.getText().toString());
+                Config.setTorrServerAuth(MainActivity.this, etAuth.getText().toString());
+                dlg.dismiss();
+                renderSettingsScreen();
+                Toast.makeText(MainActivity.this, "Настройки TorrServer сохранены", Toast.LENGTH_SHORT).show();
+            }
+        });
+        acts.addView(btnSave);
+        root.addView(acts);
+        StyledModal.showCentered(dlg, root, 440);
     }
 
     private void showSimpleInfoDialog(String title, String body) {

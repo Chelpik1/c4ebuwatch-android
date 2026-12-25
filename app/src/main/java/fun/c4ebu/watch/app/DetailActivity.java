@@ -608,11 +608,13 @@ public class DetailActivity extends Activity {
 
     private void startTorrent(final JacRedClient.TorrentItem t, final boolean keepPermanent) {
         detailDots.setVisibility(View.VISIBLE); detailDots.setAnimating(true);
-        tvStreamStatus.setText("P2P: получаем торрент-файл с пиров...");
+        final boolean useServer = TorrServerClient.isConfigured(DetailActivity.this) && !keepPermanent;
+        tvStreamStatus.setText(useServer ? "TorrServer: подключаем раздачу..." : "Получаем торрент-файл и список видео...");
         executor.execute(new Runnable() {
             @Override public void run() {
-                final LocalTorrentEngine.PrepareResult res = LocalTorrentEngine.prepareMagnet(
-                    DetailActivity.this, t.magnet, item.title, keepPermanent);
+                final LocalTorrentEngine.PrepareResult res = useServer
+                    ? TorrServerClient.prepareOnServer(DetailActivity.this, t.magnet, item.title, item.poster)
+                    : LocalTorrentEngine.prepareMagnet(DetailActivity.this, t.magnet, t.torrentUrl, item.title, keepPermanent);
                 ui.post(new Runnable() {
                     @Override public void run() {
                         detailDots.setAnimating(false); detailDots.setVisibility(View.GONE);
@@ -645,7 +647,7 @@ public class DetailActivity extends Activity {
     private void confirmVpnAndLaunchTorrent(
             final JacRedClient.TorrentItem t, final String key, final LocalTorrentEngine.TorrentFileEntry f,
             final boolean keepPermanent, final int resumeMs, final int audioIdx) {
-        if (VpnHelper.shouldWarnDisableVpnForP2P(this)) {
+        if (key != null && !key.isEmpty() && VpnHelper.shouldWarnDisableVpnForP2P(this)) {
             VpnHelper.showDisableVpnForPlaybackDialog(this, new VpnHelper.OnProceedListener() {
                 @Override public void onProceed() {
                     launchTorrentFile(t, key, f, keepPermanent, resumeMs, audioIdx);
@@ -657,7 +659,7 @@ public class DetailActivity extends Activity {
     }
 
     private void launchTorrentFile(JacRedClient.TorrentItem t, String key, LocalTorrentEngine.TorrentFileEntry f, boolean keepPermanent, int resumeMs, int audioIdx) {
-        LocalTorrentEngine.activateFile(key, f.index);
+        if (key != null && !key.isEmpty()) LocalTorrentEngine.activateFile(key, f.index);
         WatchHistoryStore.Entry h = new WatchHistoryStore.Entry();
         h.id = item.getUniqueKey(); h.title = item.title; h.poster = item.poster;
         h.type = item.isSeriesLike() ? "series" : "movie";
@@ -695,8 +697,9 @@ public class DetailActivity extends Activity {
         tvStreamStatus.setText("Возобновляем P2P поток...");
         executor.execute(new Runnable() {
             @Override public void run() {
-                final LocalTorrentEngine.PrepareResult res = LocalTorrentEngine.prepareMagnet(
-                    DetailActivity.this, saved.magnet, item.title, false);
+                final LocalTorrentEngine.PrepareResult res = TorrServerClient.isConfigured(DetailActivity.this)
+                    ? TorrServerClient.prepareOnServer(DetailActivity.this, saved.magnet, item.title, item.poster)
+                    : LocalTorrentEngine.prepareMagnet(DetailActivity.this, saved.magnet, "", item.title, false);
                 ui.post(new Runnable() {
                     @Override public void run() {
                         detailDots.setAnimating(false); detailDots.setVisibility(View.GONE);

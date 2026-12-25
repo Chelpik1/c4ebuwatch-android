@@ -98,7 +98,7 @@ public class PlayerActivity extends Activity {
                 String st = LocalTorrentEngine.getStatsText(torrKey);
                 if (!st.isEmpty()) tvPlayerStats.setText("P2P • " + st);
             } else {
-                tvPlayerStats.setText("Kodik • Прямой поток без рекламы");
+                tvPlayerStats.setText(streamUrl.contains("/stream?link=") ? "TorrServer · Прямой поток" : "Kodik · Прямой поток без рекламы");
             }
             handler.postDelayed(this, 600);
         }

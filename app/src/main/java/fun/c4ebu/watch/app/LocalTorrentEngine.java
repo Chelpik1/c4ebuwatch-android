@@ -3,22 +3,31 @@ package fun.c4ebu.watch.app;
 import android.content.Context;
 import android.os.Environment;
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.RandomAccessFile;
+import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.libtorrent4j.FileStorage;
 import org.libtorrent4j.Priority;
 import org.libtorrent4j.SessionManager;
@@ -28,6 +37,25 @@ import org.libtorrent4j.TorrentInfo;
 import org.libtorrent4j.TorrentStatus;
 
 public final class LocalTorrentEngine {
+
+    private static final Pattern BTIH_HEX = Pattern.compile("btih:([a-fA-F0-9]{40})", Pattern.CASE_INSENSITIVE);
+
+    /** Proven HTTP & UDP public retrackers (HTTP trackers also work when VPN/carrier throttles UDP). */
+    private static final String[] RETRACKERS = new String[] {
+        "http://retracker.local/announce",
+        "http://bt.t-ru.org/ann",
+        "http://bt2.t-ru.org/ann",
+        "http://bt3.t-ru.org/ann",
+        "http://tracker.gbitt.info:80/announce",
+        "http://open.acgnxtracker.com:80/announce",
+        "http://tracker.opentrackr.org:1337/announce",
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "udp://tracker.tiny-vps.com:6969/announce",
+        "udp://open.demonii.com:1337/announce"
+    };
 
     public static class TorrentFileEntry {
         public int index;
@@ -121,17 +149,38 @@ public final class LocalTorrentEngine {
         public List<TorrentFileEntry> files = new ArrayList<TorrentFileEntry>();
     }
 
-    /** Fetches torrent metadata DIRECTLY on phone/tablet via libtorrent4j P2P (ZERO VPS server usage!) */
     public static PrepareResult prepareMagnet(Context ctx, String magnet, String title, boolean keepPermanent) {
+        return prepareMagnet(ctx, magnet, "", title, keepPermanent);
+    }
+
+    /**
+     * Fetches torrent metadata fast:
+     * 1) Tries direct .torrent URL + public HTTPS torrent caches (itorrents / torrage / btcache) in parallel (~1s, works even with VPN ON!).
+     * 2) Falls back to retracker-enriched libtorrent4j P2P fetchMagnet(25s).
+     */
+    public static PrepareResult prepareMagnet(Context ctx, String magnet, String torrentUrl, String title, boolean keepPermanent) {
         PrepareResult res = new PrepareResult();
         try {
             ensureStarted();
             File saveDir = getStorageDir(ctx, keepPermanent);
-            byte[] data = session.fetchMagnet(magnet, 28, saveDir);
+
+            // Step 1: Instant HTTPS .torrent file fetch (works even when VPN blocks UDP/P2P!)
+            byte[] data = fetchTorrentBytesOverHttps(magnet, torrentUrl);
+
+            // Step 2: Fallback to P2P magnet metadata with injected HTTP+UDP retrackers
             if (data == null || data.length == 0) {
-                res.error = "Не удалось получить метаданные от пиров (таймаут 28с). Попробуй другую раздачу.";
+                String enriched = enrichMagnetWithTrackers(magnet);
+                data = session.fetchMagnet(enriched, 25, saveDir);
+            }
+
+            if (data == null || data.length == 0) {
+                boolean vpnOn = VpnHelper.isSystemVpnTransportActive(ctx);
+                res.error = vpnOn
+                    ? "Не удалось получить метаданные: VPN может блокировать P2P. Отключи VPN или настрой TorrServer в Настройках."
+                    : "Не удалось получить метаданные от пиров. Попробуй другую раздачу или настрой TorrServer.";
                 return res;
             }
+
             TorrentInfo ti = TorrentInfo.bdecode(data);
             String key = ti.infoHash().toHex();
 
@@ -190,6 +239,105 @@ public final class LocalTorrentEngine {
         return res;
     }
 
+    private static String enrichMagnetWithTrackers(String magnet) {
+        if (magnet == null) return "";
+        StringBuilder sb = new StringBuilder(magnet);
+        for (String tr : RETRACKERS) {
+            if (!magnet.contains(tr)) {
+                sb.append("&tr=").append(HttpUtil.enc(tr));
+            }
+        }
+        return sb.toString();
+    }
+
+    private static byte[] fetchTorrentBytesOverHttps(String magnet, String directTorrentUrl) {
+        List<String> urls = new ArrayList<String>();
+        if (directTorrentUrl != null && !directTorrentUrl.isEmpty()) {
+            urls.add(directTorrentUrl);
+        }
+        if (magnet != null) {
+            Matcher m = BTIH_HEX.matcher(magnet);
+            if (m.find()) {
+                String hashUpper = m.group(1).toUpperCase(Locale.US);
+                urls.add("https://itorrents.org/torrent/" + hashUpper + ".torrent");
+                urls.add("https://torrage.info/torrent.php?h=" + hashUpper);
+                urls.add("https://btcache.me/torrent/" + hashUpper);
+            }
+        }
+        if (urls.isEmpty()) return null;
+
+        ExecutorService tp = Executors.newFixedThreadPool(Math.min(4, urls.size()));
+        try {
+            List<Callable<byte[]>> tasks = new ArrayList<Callable<byte[]>>();
+            for (final String u : urls) {
+                tasks.add(new Callable<byte[]>() {
+                    @Override public byte[] call() {
+                        return downloadValidTorrent(u);
+                    }
+                });
+            }
+            List<Future<byte[]>> futs = tp.invokeAll(tasks, 6, TimeUnit.SECONDS);
+            for (Future<byte[]> f : futs) {
+                if (f.isDone() && !f.isCancelled()) {
+                    try {
+                        byte[] b = f.get();
+                        if (b != null && b.length > 200) return b;
+                    } catch (Throwable ignored) {}
+                }
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            tp.shutdownNow();
+        }
+        return null;
+    }
+
+    private static byte[] downloadValidTorrent(String urlStr) {
+        try {
+            String cur = urlStr;
+            for (int hop = 0; hop < 4; hop++) {
+                HttpURLConnection c = (HttpURLConnection) new URL(cur).openConnection();
+                c.setRequestMethod("GET");
+                c.setConnectTimeout(4500);
+                c.setReadTimeout(4500);
+                c.setInstanceFollowRedirects(false);
+                c.setRequestProperty("User-Agent", Config.USER_AGENT);
+                int code = c.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = c.getHeaderField("Location");
+                    c.disconnect();
+                    if (loc == null || loc.isEmpty()) return null;
+                    cur = new URL(new URL(cur), loc.trim()).toString();
+                    continue;
+                }
+                if (code < 200 || code >= 300) {
+                    c.disconnect();
+                    return null;
+                }
+                InputStream is = c.getInputStream();
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                int total = 0;
+                while ((n = is.read(buf)) != -1) {
+                    bos.write(buf, 0, n);
+                    total += n;
+                    if (total > 8 * 1024 * 1024) break;
+                }
+                is.close();
+                c.disconnect();
+                byte[] bytes = bos.toByteArray();
+                // Valid bencoded .torrent always starts with 'd' and decodes cleanly
+                if (bytes.length > 200 && bytes[0] == 'd') {
+                    TorrentInfo test = TorrentInfo.bdecode(bytes);
+                    if (test != null && test.files().numFiles() > 0) return bytes;
+                }
+                return null;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
     public static void activateFile(String key, int fileIdx) {
         DownloadEntry de = entries.get(key);
         if (de == null || de.handle == null || !de.handle.isValid()) return;
@@ -234,8 +382,8 @@ public final class LocalTorrentEngine {
         de.peers = st.numPeers();
         String rate = JacRedClient.formatBytes(de.downloadRateBps) + "/с";
         de.status = de.paused
-            ? ("Пауза • " + de.progress + "%")
-            : (de.progress >= 100 ? "Готово • можно смотреть офлайн" : (de.progress + "% • " + rate + " • пиров: " + de.peers));
+            ? ("Пауза · " + de.progress + "%")
+            : (de.progress >= 100 ? "Готово · можно смотреть офлайн" : (de.progress + "% · " + rate + " · пиров: " + de.peers));
     }
 
     public static String getStatsText(String key) {
@@ -260,10 +408,9 @@ public final class LocalTorrentEngine {
                 }
             }
             String[] parts = reqLine.split(" ");
-            String path = parts.length > 1 ? parts[1] : "";
-            // /stream/{hash}/{fileIdx}
-            String[] segs = path.split("/");
-            if (segs.length < 4) { client.close(); return; }
+            if (parts.length < 2) { client.close(); return; }
+            String[] segs = parts[1].split("/");
+            if (segs.length < 4 || !"stream".equals(segs[1])) { client.close(); return; }
             String key = segs[2];
             int fileIdx = Integer.parseInt(segs[3]);
 
@@ -272,67 +419,61 @@ public final class LocalTorrentEngine {
             TorrentInfo ti = de.handle.torrentFile();
             if (ti == null) { client.close(); return; }
 
-            FileStorage fs = ti.files();
-            long fileLen = fs.fileSize(fileIdx);
-            long fileOffset = fs.fileOffset(fileIdx);
-            int pieceLen = ti.pieceLength();
-            File localFile = new File(de.savePath, fs.filePath(fileIdx));
+            String relPath = ti.files().filePath(fileIdx);
+            long fileLen = ti.files().fileSize(fileIdx);
+            File file = new File(de.savePath, relPath);
 
             long start = 0;
             long end = fileLen - 1;
             boolean partial = false;
             if (rangeHdr != null && rangeHdr.startsWith("bytes=")) {
                 partial = true;
-                String rv = rangeHdr.substring(6);
-                int dash = rv.indexOf('-');
-                String s1 = dash >= 0 ? rv.substring(0, dash).trim() : rv.trim();
-                String s2 = dash >= 0 ? rv.substring(dash + 1).trim() : "";
-                if (!s1.isEmpty()) start = Long.parseLong(s1);
-                if (!s2.isEmpty()) end = Math.min(fileLen - 1, Long.parseLong(s2));
+                String[] rp = rangeHdr.substring(6).split("-");
+                if (rp.length > 0 && !rp[0].isEmpty()) start = Long.parseLong(rp[0]);
+                if (rp.length > 1 && !rp[1].isEmpty()) end = Long.parseLong(rp[1]);
+                if (end >= fileLen) end = fileLen - 1;
             }
-            if (start >= fileLen) start = 0;
-            long contentLen = end - start + 1;
-
-            String fn = fs.filePath(fileIdx).toLowerCase(Locale.US);
-            String mime = fn.endsWith(".mp4") ? "video/mp4" : (fn.endsWith(".avi") ? "video/x-msvideo" : "video/x-matroska");
+            long contentLen = Math.max(0, end - start + 1);
 
             OutputStream os = client.getOutputStream();
             StringBuilder hdr = new StringBuilder();
-            hdr.append("HTTP/1.1 ").append(partial ? "206 Partial Content\r\n" : "200 OK\r\n");
-            hdr.append("Content-Type: ").append(mime).append("\r\n");
+            hdr.append(partial ? "HTTP/1.1 206 Partial Content\r\n" : "HTTP/1.1 200 OK\r\n");
+            hdr.append("Content-Type: video/mp4\r\n");
             hdr.append("Accept-Ranges: bytes\r\n");
             if (partial) hdr.append("Content-Range: bytes ").append(start).append("-").append(end).append("/").append(fileLen).append("\r\n");
             hdr.append("Content-Length: ").append(contentLen).append("\r\n");
             hdr.append("Connection: close\r\n\r\n");
             os.write(hdr.toString().getBytes("US-ASCII"));
+            os.flush();
 
-            // Wait for file to be created on disk
-            for (int w = 0; w < 60 && !localFile.exists(); w++) Thread.sleep(250);
-            if (!localFile.exists()) { client.close(); return; }
+            long fileOffset = ti.files().fileOffset(fileIdx);
+            int pieceLen = ti.pieceLength();
 
-            raf = new RandomAccessFile(localFile, "r");
-            raf.seek(start);
-            byte[] buf = new byte[32768];
+            int waitCount = 0;
+            while (!file.exists() && waitCount < 200) { Thread.sleep(150); waitCount++; }
+            if (!file.exists()) { client.close(); return; }
+
+            raf = new RandomAccessFile(file, "r");
+            byte[] buf = new byte[65536];
             long pos = start;
-
-            while (pos <= end && de.handle.isValid()) {
-                int piece = (int) ((fileOffset + pos) / pieceLen);
-                // Prioritize the exact piece ExoPlayer is asking for!
-                if (!de.handle.havePiece(piece)) {
-                    de.handle.setPieceDeadline(piece, 0);
-                    if (piece + 1 < ti.numPieces()) de.handle.setPieceDeadline(piece + 1, 500);
-                    int tries = 0;
-                    while (!de.handle.havePiece(piece) && tries < 80 && de.handle.isValid()) {
-                        Thread.sleep(250);
-                        tries++;
+            while (pos <= end && !client.isClosed()) {
+                int pieceIdx = (int) ((fileOffset + pos) / pieceLen);
+                int pieceWait = 0;
+                while (de.handle.isValid() && !de.handle.havePiece(pieceIdx) && pieceWait < 300) {
+                    try { de.handle.piecePriority(pieceIdx, Priority.TOP_PRIORITY); } catch (Throwable ignored) {}
+                    if (pieceIdx + 1 < ti.numPieces()) {
+                        try { de.handle.piecePriority(pieceIdx + 1, Priority.SEVEN); } catch (Throwable ignored) {}
                     }
-                    if (!de.handle.havePiece(piece)) break;
+                    Thread.sleep(150);
+                    pieceWait++;
                 }
+                if (!de.handle.isValid()) break;
+                raf.seek(pos);
                 int toRead = (int) Math.min(buf.length, end - pos + 1);
-                int n = raf.read(buf, 0, toRead);
-                if (n <= 0) { Thread.sleep(150); continue; }
-                os.write(buf, 0, n);
-                pos += n;
+                int read = raf.read(buf, 0, toRead);
+                if (read <= 0) { Thread.sleep(120); continue; }
+                os.write(buf, 0, read);
+                pos += read;
             }
             os.flush();
         } catch (Throwable ignored) {

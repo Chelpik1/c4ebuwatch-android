@@ -30,8 +30,10 @@ public final class DirectTrackerClient {
 
     public static final String[] RUTOR_MIRRORS = new String[] {
         "https://rutor.info",
+        "http://rutor.info",
         "https://rutor.is",
-        "https://rutor.media"
+        "https://rutor.media",
+        "https://new-rutor.org"
     };
     public static final String NNM_MIRROR = "https://nnmclub.to";
     public static final String RUTRACKER_MIRROR = "https://rutracker.org";
@@ -161,7 +163,7 @@ public final class DirectTrackerClient {
         StringBuilder sb = new StringBuilder();
         for (String h : hosts) {
             long t0 = System.currentTimeMillis();
-            boolean ok = false;
+            int code = 0;
             try {
                 HttpURLConnection c = (HttpURLConnection) new URL(h).openConnection();
                 c.setRequestMethod("GET");
@@ -169,13 +171,14 @@ public final class DirectTrackerClient {
                 c.setConnectTimeout(4000);
                 c.setReadTimeout(4000);
                 c.setRequestProperty("User-Agent", Config.USER_AGENT);
-                int code = c.getResponseCode();
-                ok = code >= 200 && code < 500;
+                code = c.getResponseCode();
                 c.disconnect();
             } catch (Throwable ignored) {}
             long ms = System.currentTimeMillis() - t0;
-            String shortName = h.replace("https://", "");
-            sb.append(shortName).append(": ").append(ok ? (ms + " мс (OK)") : "недоступно").append("\n");
+            String shortName = h.replace("https://", "").replace("http://", "");
+            if (code >= 200 && code < 400) sb.append(shortName).append(": ").append(ms).append(" мс (HTTP ").append(code).append(")\n");
+            else if (code == 403 || code == 503) sb.append(shortName).append(": блок/Cloudflare (HTTP ").append(code).append(")\n");
+            else sb.append(shortName).append(": недоступно\n");
         }
         return sb.toString().trim();
     }
@@ -236,17 +239,18 @@ public final class DirectTrackerClient {
             if (r.code < 200 || r.code >= 300 || r.body == null || r.body.isEmpty()) {
                 return new ArrayList<JacRedClient.TorrentItem>();
             }
-            return parseRutorHtml(r.body, mirror.replace("https://", ""));
+            return parseRutorHtml(r.body, mirror, mirror.replace("https://", "").replace("http://", ""));
         } catch (Throwable ignored) {
             return new ArrayList<JacRedClient.TorrentItem>();
         }
     }
 
-    private static List<JacRedClient.TorrentItem> parseRutorHtml(String html, String trackerName) {
+    private static List<JacRedClient.TorrentItem> parseRutorHtml(String html, String mirrorBase, String trackerName) {
         List<JacRedClient.TorrentItem> out = new ArrayList<JacRedClient.TorrentItem>();
         // Match ANY <tr> row containing a magnet link (immune to CSS class renames)
         Pattern rowPat = Pattern.compile("<tr[^>]*>(.*?)</tr>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
         Pattern magnetPat = Pattern.compile("href=[\"'](magnet:\\?[^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+        Pattern dlPat = Pattern.compile("href=[\"']((?:https?:)?(?://[^/\"']+)?/download/\\d+)[\"']", Pattern.CASE_INSENSITIVE);
         // Matches both relative /torrent/123/... and absolute http(s)://rutor.info/torrent/123/...
         Pattern titlePat = Pattern.compile(
             "href=[\"'](?:https?:)?(?://[^/\"']+)?/torrent/\\d+[^\"']*[\"'][^>]*>(.*?)</a>",
@@ -294,7 +298,15 @@ public final class DirectTrackerClient {
             Matcher pm = redSpanPat.matcher(row);
             if (pm.find()) peers = extractFirstInt(stripTags(htmlUnescape(pm.group(1))));
 
-            out.add(buildItem(title, magnet, sizeStr, sizeBytes, seeds, peers, trackerName));
+            JacRedClient.TorrentItem ti = buildItem(title, magnet, sizeStr, sizeBytes, seeds, peers, trackerName);
+            Matcher dlm = dlPat.matcher(row);
+            if (dlm.find()) {
+                String dl = dlm.group(1);
+                if (dl.startsWith("//")) ti.torrentUrl = "https:" + dl;
+                else if (dl.startsWith("/")) ti.torrentUrl = mirrorBase + dl;
+                else ti.torrentUrl = dl;
+            }
+            out.add(ti);
         }
         return out;
     }
@@ -326,6 +338,7 @@ public final class DirectTrackerClient {
                 "href=[\"'](viewtopic\\.php\\?t=\\d+[^\"']*)[\"'][^>]*>(?:<b>)?(.*?)(?:</b>)?</a>",
                 Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
             Pattern magnetPat = Pattern.compile("href=[\"'](magnet:\\?[^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+        Pattern dlPat = Pattern.compile("href=[\"']((?:https?:)?(?://[^/\"']+)?/download/\\d+)[\"']", Pattern.CASE_INSENSITIVE);
             Pattern seedPat = Pattern.compile("class=[\"']seedmed[\"'][^>]*>(?:<b>)?(\\d+)", Pattern.CASE_INSENSITIVE);
             Pattern leechPat = Pattern.compile("class=[\"']leechmed[\"'][^>]*>(?:<b>)?(\\d+)", Pattern.CASE_INSENSITIVE);
             Pattern sizePat = Pattern.compile(
@@ -431,6 +444,7 @@ public final class DirectTrackerClient {
 
             Pattern rowPat = Pattern.compile("<tr[^>]*>(.*?)</tr>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
             Pattern magnetPat = Pattern.compile("href=[\"'](magnet:\\?[^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
+        Pattern dlPat = Pattern.compile("href=[\"']((?:https?:)?(?://[^/\"']+)?/download/\\d+)[\"']", Pattern.CASE_INSENSITIVE);
             Pattern titlePat = Pattern.compile("class=[\"'][^\"']*tLink[^\"']*[\"'][^>]*>(.*?)</a>", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
             Pattern seedPat = Pattern.compile("class=[\"']seedmed[\"'][^>]*>(.*?)<", Pattern.CASE_INSENSITIVE);
             Pattern leechPat = Pattern.compile("class=[\"']leechmed[\"'][^>]*>(.*?)<", Pattern.CASE_INSENSITIVE);

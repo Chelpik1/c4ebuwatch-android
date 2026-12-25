@@ -21,6 +21,7 @@ public final class JacRedClient {
     public static class TorrentItem implements Serializable {
         public String title = "";
         public String magnet = "";
+        public String torrentUrl = "";
         public String size = "—";
         public long sizeBytes = 0;
         public int seeds = 0;
