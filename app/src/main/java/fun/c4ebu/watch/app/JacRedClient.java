@@ -33,6 +33,13 @@ public final class JacRedClient {
         public String adWarning = "";
     }
 
+    private static final String[] JACRED_HOSTS = new String[] {
+        Config.JACRED_URL,
+        "https://jacred.xyz",
+        "https://jr.maxvol.pro",
+        "https://jac.red"
+    };
+
     private static final long CACHE_TTL_MS = 12L * 60L * 1000L;
     private static final Map<String, CacheEntry> cache = new LinkedHashMap<String, CacheEntry>();
     private static long lastReqTs = 0L;
@@ -50,12 +57,12 @@ public final class JacRedClient {
         }
 
         List<String> queries = new ArrayList<String>();
-        String t = title == null ? "" : title.trim();
-        String o = origTitle == null ? "" : origTitle.trim();
+        String t = cleanQuery(title);
+        String o = cleanQuery(origTitle);
         if (!t.isEmpty() && year > 0) queries.add(t + " " + year);
+        if (!t.isEmpty() && !queries.contains(t)) queries.add(t);
         if (!o.isEmpty() && year > 0 && !o.equalsIgnoreCase(t)) queries.add(o + " " + year);
-        if (!t.isEmpty()) queries.add(t);
-        if (!o.isEmpty() && !o.equalsIgnoreCase(t)) queries.add(o);
+        if (!o.isEmpty() && !o.equalsIgnoreCase(t) && !queries.contains(o)) queries.add(o);
 
         List<TorrentItem> res = new ArrayList<TorrentItem>();
         for (String q : queries) {
@@ -76,36 +83,40 @@ public final class JacRedClient {
         return res;
     }
 
-    private static JSONArray fetchRaw(String q) {
-        try {
-            synchronized (JacRedClient.class) {
-                long diff = System.currentTimeMillis() - lastReqTs;
-                if (diff < 520) Thread.sleep(520 - diff);
-                lastReqTs = System.currentTimeMillis();
-            }
-            String url = Config.JACRED_URL + "/api/v1.0/torrents?search=" + HttpUtil.enc(q);
-            Map<String, String> h = new HashMap<String, String>();
-            h.put("X-Api-Key", Config.JACRED_API_KEY);
-            h.put("User-Agent", Config.USER_AGENT);
-            h.put("Accept", "application/json");
+    private static String cleanQuery(String s) {
+        if (s == null) return "";
+        return s.replaceAll("[/:?!\"'«»()\\[\\].,;—–]", " ").replaceAll("\\s+", " ").trim();
+    }
 
-            for (int attempt = 1; attempt <= 2; attempt++) {
-                HttpUtil.Response r = HttpUtil.get(url, h, 14000);
-                if (r.code == 429) {
-                    Thread.sleep(1100L * attempt);
-                    continue;
+    private static JSONArray fetchRaw(String q) {
+        for (String host : JACRED_HOSTS) {
+            if (host == null || host.isEmpty()) continue;
+            try {
+                synchronized (JacRedClient.class) {
+                    long diff = System.currentTimeMillis() - lastReqTs;
+                    if (diff < 350) Thread.sleep(350 - diff);
+                    lastReqTs = System.currentTimeMillis();
                 }
+                String url = host + "/api/v1.0/torrents?search=" + HttpUtil.enc(q);
+                Map<String, String> h = new HashMap<String, String>();
+                if (host.equals(Config.JACRED_URL) && Config.JACRED_API_KEY != null && !Config.JACRED_API_KEY.isEmpty()) {
+                    h.put("X-Api-Key", Config.JACRED_API_KEY);
+                }
+                h.put("Accept", "application/json");
+
+                HttpUtil.Response r = HttpUtil.get(url, h, 8500, "UTF-8");
                 if (r.code >= 200 && r.code < 300 && r.body != null) {
                     String b = r.body.trim();
-                    if (b.startsWith("[")) return new JSONArray(b);
-                    if (b.startsWith("{")) {
+                    if (b.startsWith("[")) {
+                        JSONArray arr = new JSONArray(b);
+                        if (arr.length() > 0) return arr;
+                    } else if (b.startsWith("{")) {
                         JSONArray arr = new JSONObject(b).optJSONArray("Results");
-                        if (arr != null) return arr;
+                        if (arr != null && arr.length() > 0) return arr;
                     }
                 }
-                break;
-            }
-        } catch (Throwable ignored) {}
+            } catch (Throwable ignored) {}
+        }
         return new JSONArray();
     }
 
@@ -114,13 +125,16 @@ public final class JacRedClient {
         if (arr == null) return out;
         Set<String> seen = new HashSet<String>();
         Pattern btih = Pattern.compile("btih:([a-fA-F0-9]{32,40})", Pattern.CASE_INSENSITIVE);
-        Pattern voicePat = Pattern.compile("(Дубляж|Лицензия|Red Head Sound|RHS|LostFilm|HDRezka|NewStudio|AlexFilm|Kubik|Кубик в Кубе|Jaskier|TVShows|AniLIBRIA|AniDUB|StudioBand|Студийная Банда|JAM|Пифагор|Мосфильм|Многоголосый|MVO|DVO|Субтитры)", Pattern.CASE_INSENSITIVE);
+        Pattern voicePat = Pattern.compile(
+            "(Дубляж|Лицензия|Red Head Sound|RHS|LostFilm|HDRezka|NewStudio|AlexFilm|Kubik|Кубик в Кубе|"
+                + "Jaskier|TVShows|AniLIBRIA|AniDUB|StudioBand|Студийная Банда|JAM|Пифагор|Мосфильм|"
+                + "Многоголосый|MVO|DVO|Субтитры)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
         for (int i = 0; i < arr.length(); i++) {
             JSONObject o = arr.optJSONObject(i);
             if (o == null) continue;
             int seeds = o.optInt("sid", o.optInt("seeders", 0));
-            if (seeds <= 0) continue;
             String magnet = o.optString("magnet", o.optString("link", "")).trim();
             if (!magnet.startsWith("magnet:")) continue;
 
@@ -168,19 +182,27 @@ public final class JacRedClient {
             out.add(ti);
         }
 
-        Collections.sort(out, new Comparator<TorrentItem>() {
-            private int qRank(String q) {
-                if ("4K".equals(q)) return 4;
-                if ("1080p".equals(q)) return 3;
-                if ("720p".equals(q)) return 2;
-                return 1;
+        // If there are seeded releases, hide 0-seed dead entries
+        boolean hasSeeded = false;
+        for (TorrentItem ti : out) {
+            if (ti.seeds > 0) { hasSeeded = true; break; }
+        }
+        if (hasSeeded) {
+            List<TorrentItem> filtered = new ArrayList<TorrentItem>();
+            for (TorrentItem ti : out) {
+                if (ti.seeds > 0) filtered.add(ti);
             }
+            out = filtered;
+        }
+
+        Collections.sort(out, new Comparator<TorrentItem>() {
             @Override
             public int compare(TorrentItem a, TorrentItem b) {
-                if (a.isHevc != b.isHevc) return a.isHevc ? 1 : -1;
-                int qr = qRank(b.quality) - qRank(a.quality);
-                if (qr != 0) return qr;
-                return b.seeds - a.seeds;
+                boolean aAd = a.adWarning != null && !a.adWarning.isEmpty();
+                boolean bAd = b.adWarning != null && !b.adWarning.isEmpty();
+                if (aAd != bAd) return aAd ? 1 : -1;
+                if (b.seeds != a.seeds) return b.seeds - a.seeds;
+                return b.peers - a.peers;
             }
         });
         return out.size() > 40 ? new ArrayList<TorrentItem>(out.subList(0, 40)) : out;

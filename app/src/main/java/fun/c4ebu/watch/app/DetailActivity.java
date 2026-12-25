@@ -353,7 +353,10 @@ public class DetailActivity extends Activity {
                         foundTorrents = JacRedClient.search(item.title, item.origTitle, item.year, item.isSeriesLike(), allow4k);
                         sourceLabel = "JacRed (таймаут 15с)";
                     } else {
-                        sourceLabel = "прямой парсинг (" + region.countryCode + ")";
+                        String sum = DirectTrackerClient.getLastSummary();
+                        sourceLabel = sum.isEmpty()
+                            ? ("прямой парсинг (" + region.countryCode + ")")
+                            : ("прямой: " + sum);
                     }
                 } else {
                     foundTorrents = JacRedClient.search(item.title, item.origTitle, item.year, item.isSeriesLike(), allow4k);
@@ -440,6 +443,28 @@ public class DetailActivity extends Activity {
             em.setText("Активных раздач с сидами пока не найдено.");
             em.setTextColor(p.muted); em.setTextSize(12); FontHelper.body(em);
             torrentsContainer.addView(em);
+
+            TextView btnRetry = new TextView(this);
+            btnRetry.setText("ПОВТОРИТЬ ПОИСК РАЗДАЧ");
+            btnRetry.setTextSize(10.5f);
+            btnRetry.setGravity(Gravity.CENTER);
+            int bp = (int) ThemeManager.dp(this, 11);
+            btnRetry.setPadding(bp + 6, bp, bp + 6, bp);
+            btnRetry.setBackground(ThemeManager.makeButton(this, false));
+            btnRetry.setTextColor(p.text);
+            FontHelper.display(btnRetry);
+            UiAnim.attachPressScale(btnRetry);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = (int) ThemeManager.dp(this, 10);
+            btnRetry.setLayoutParams(rlp);
+            btnRetry.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    VpnHelper.invalidateCache();
+                    loadAll();
+                }
+            });
+            torrentsContainer.addView(btnRetry);
             return;
         }
         int pad = (int) ThemeManager.dp(this, 13);
