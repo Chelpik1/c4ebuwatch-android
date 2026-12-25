@@ -159,13 +159,19 @@ public final class LocalTorrentEngine {
      * 2) Falls back to retracker-enriched libtorrent4j P2P fetchMagnet(25s).
      */
     public static PrepareResult prepareMagnet(Context ctx, String magnet, String torrentUrl, String title, boolean keepPermanent) {
+        return prepareMagnet(ctx, magnet, torrentUrl, null, title, keepPermanent);
+    }
+
+    public static PrepareResult prepareMagnet(Context ctx, String magnet, String torrentUrl, byte[] prefetchedData, String title, boolean keepPermanent) {
         PrepareResult res = new PrepareResult();
         try {
             ensureStarted();
             File saveDir = getStorageDir(ctx, keepPermanent);
 
-            // Step 1: Instant HTTPS .torrent file fetch (works even when VPN blocks UDP/P2P!)
-            byte[] data = fetchTorrentBytesOverHttps(magnet, torrentUrl);
+            // Step 1: Use prefetched .torrent bytes or fetch over HTTPS
+            byte[] data = (prefetchedData != null && prefetchedData.length > 200)
+                ? prefetchedData
+                : fetchTorrentBytesOverHttps(magnet, torrentUrl);
 
             // Step 2: Fallback to P2P magnet metadata with injected HTTP+UDP retrackers
             if (data == null || data.length == 0) {
@@ -250,7 +256,7 @@ public final class LocalTorrentEngine {
         return sb.toString();
     }
 
-    private static byte[] fetchTorrentBytesOverHttps(String magnet, String directTorrentUrl) {
+    public static byte[] fetchTorrentBytesOverHttps(String magnet, String directTorrentUrl) {
         List<String> urls = new ArrayList<String>();
         if (directTorrentUrl != null && !directTorrentUrl.isEmpty()) {
             urls.add(directTorrentUrl);
@@ -462,7 +468,7 @@ public final class LocalTorrentEngine {
                 while (de.handle.isValid() && !de.handle.havePiece(pieceIdx) && pieceWait < 300) {
                     try { de.handle.piecePriority(pieceIdx, Priority.TOP_PRIORITY); } catch (Throwable ignored) {}
                     if (pieceIdx + 1 < ti.numPieces()) {
-                        try { de.handle.piecePriority(pieceIdx + 1, Priority.SEVEN); } catch (Throwable ignored) {}
+                        try { de.handle.piecePriority(pieceIdx + 1, Priority.TOP_PRIORITY); } catch (Throwable ignored) {}
                     }
                     Thread.sleep(150);
                     pieceWait++;

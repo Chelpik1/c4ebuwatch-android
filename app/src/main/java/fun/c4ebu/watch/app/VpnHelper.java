@@ -19,7 +19,7 @@ import java.util.Map;
 import org.json.JSONObject;
 
 /**
- * Fast IP-based geolocation check (RU vs Foreign IP) + pre-playback P2P dialog.
+ * Fast IP-based geolocation check (RU vs Foreign IP) + pre-playback P2P modal.
  * - RU IP -> JacRed fallback immediately.
  * - Foreign IP -> Direct tracker parsing (15s timeout), then JacRed fallback.
  */
@@ -54,7 +54,6 @@ public final class VpnHelper {
         Map<String, String> h = new HashMap<String, String>();
         h.put("Accept", "application/json");
 
-        // 1. api.country.is (very fast, lightweight JSON: {"country":"DE","ip":"..."})
         try {
             HttpUtil.Response r = HttpUtil.get("https://api.country.is/", h, 2800);
             if (r.code >= 200 && r.code < 300 && r.body != null && r.body.trim().startsWith("{")) {
@@ -69,7 +68,6 @@ public final class VpnHelper {
             }
         } catch (Throwable ignored) {}
 
-        // 2. Fallback: ipwho.is
         if (!res.resolved) {
             try {
                 HttpUtil.Response r = HttpUtil.get("https://ipwho.is/?fields=country_code,ip", h, 3000);
@@ -86,7 +84,6 @@ public final class VpnHelper {
             } catch (Throwable ignored) {}
         }
 
-        // 3. Fallback: ip-api.com
         if (!res.resolved) {
             try {
                 HttpUtil.Response r = HttpUtil.get("http://ip-api.com/json/?fields=countryCode,query", h, 2800);
@@ -103,7 +100,6 @@ public final class VpnHelper {
             } catch (Throwable ignored) {}
         }
 
-        // Final fallback to system VPN interface only if all IP services failed
         if (!res.resolved) {
             boolean vpnTransport = isSystemVpnTransportActive(ctx);
             res.isRussian = !vpnTransport;
@@ -148,8 +144,9 @@ public final class VpnHelper {
         return r != null && r.resolved && !r.isRussian;
     }
 
-    /** Shows clean warning after .torrent metadata is fetched and before starting P2P playback. */
-    public static void showDisableVpnForPlaybackDialog(final Activity act, final OnProceedListener onProceed) {
+    public static void showDisableVpnForPlaybackDialog(
+            final Activity act, final boolean hasTorrentFile,
+            final OnProceedListener onProceed, final OnProceedListener onEnterServerKey) {
         if (act == null || act.isFinishing()) {
             if (onProceed != null) onProceed.onProceed();
             return;
@@ -164,8 +161,8 @@ public final class VpnHelper {
         root.setBackground(ThemeManager.makeModalBg(act));
 
         TextView tvTitle = new TextView(act);
-        tvTitle.setText("Рекомендуем отключить VPN");
-        tvTitle.setTextSize(17);
+        tvTitle.setText("Отключите VPN перед просмотром");
+        tvTitle.setTextSize(16.5f);
         tvTitle.setTextColor(p.text);
         tvTitle.setGravity(Gravity.CENTER_VERTICAL);
         FontHelper.display(tvTitle);
@@ -176,50 +173,35 @@ public final class VpnHelper {
         tvTitle.setLayoutParams(tlp);
         root.addView(tvTitle);
 
+        String lead = hasTorrentFile
+            ? "Торрент-файл (.torrent) уже загружен."
+            : "Магнет-ссылка раздачи получена.";
         TextView tvBody = new TextView(act);
-        tvBody.setText("Торрент-файл уже загружен.\n\nМногие VPN-провайдеры ограничивают P2P-трафик и режут скорость. Перед началом просмотра рекомендуется отключить VPN.");
+        tvBody.setText(lead + "\n\nОтключите, пожалуйста, VPN, иначе стриминг с торрента может не работать, либо введите ключ для сервера (покупается отдельно).");
         tvBody.setTextSize(13);
         tvBody.setTextColor(p.textSecondary);
         tvBody.setLineSpacing(ThemeManager.dp(act, 3), 1f);
         FontHelper.body(tvBody);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blp.bottomMargin = (int) ThemeManager.dp(act, 18);
+        blp.bottomMargin = (int) ThemeManager.dp(act, 16);
         tvBody.setLayoutParams(blp);
         root.addView(tvBody);
 
-        LinearLayout btns = new LinearLayout(act);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView btnCancel = new TextView(act);
-        btnCancel.setText("ОТМЕНА");
-        btnCancel.setTextSize(11.5f);
-        btnCancel.setGravity(Gravity.CENTER);
-        btnCancel.setTextColor(p.text);
-        btnCancel.setBackground(ThemeManager.makeButton(act, false));
-        int bp = (int) ThemeManager.dp(act, 13);
-        btnCancel.setPadding(bp, bp, bp, bp);
-        FontHelper.display(btnCancel);
-        UiAnim.attachPressScale(btnCancel);
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        clp.rightMargin = (int) ThemeManager.dp(act, 10);
-        btnCancel.setLayoutParams(clp);
-        btnCancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dlg.dismiss(); }
-        });
-        btns.addView(btnCancel);
+        int bp = (int) ThemeManager.dp(act, 12);
 
         TextView btnGo = new TextView(act);
-        btnGo.setText("СМОТРЕТЬ");
-        btnGo.setTextSize(11.5f);
+        btnGo.setText("ПРОДОЛЖИТЬ (VPN ОТКЛЮЧЁН)");
+        btnGo.setTextSize(11f);
         btnGo.setGravity(Gravity.CENTER);
         btnGo.setTextColor(p.primaryBtnText);
         btnGo.setBackground(ThemeManager.makeButton(act, true));
         btnGo.setPadding(bp, bp, bp, bp);
         FontHelper.display(btnGo);
         UiAnim.attachPressScale(btnGo);
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.3f);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.bottomMargin = (int) ThemeManager.dp(act, 8);
         btnGo.setLayoutParams(glp);
         btnGo.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -227,9 +209,43 @@ public final class VpnHelper {
                 if (onProceed != null) onProceed.onProceed();
             }
         });
-        btns.addView(btnGo);
+        root.addView(btnGo);
 
-        root.addView(btns);
+        if (onEnterServerKey != null) {
+            TextView btnKey = new TextView(act);
+            btnKey.setText("ВВЕСТИ КЛЮЧ ДЛЯ СЕРВЕРА");
+            btnKey.setTextSize(10.5f);
+            btnKey.setGravity(Gravity.CENTER);
+            btnKey.setTextColor(p.text);
+            btnKey.setBackground(ThemeManager.makeButton(act, false));
+            btnKey.setPadding(bp, bp, bp, bp);
+            FontHelper.display(btnKey);
+            UiAnim.attachPressScale(btnKey);
+            LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            klp.bottomMargin = (int) ThemeManager.dp(act, 8);
+            btnKey.setLayoutParams(klp);
+            btnKey.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dlg.dismiss();
+                    onEnterServerKey.onProceed();
+                }
+            });
+            root.addView(btnKey);
+        }
+
+        TextView btnCancel = new TextView(act);
+        btnCancel.setText("ОТМЕНА");
+        btnCancel.setTextSize(10.5f);
+        btnCancel.setGravity(Gravity.CENTER);
+        btnCancel.setTextColor(p.muted);
+        btnCancel.setPadding(bp, (int) ThemeManager.dp(act, 8), bp, (int) ThemeManager.dp(act, 6));
+        FontHelper.mono(btnCancel);
+        btnCancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dlg.dismiss(); }
+        });
+        root.addView(btnCancel);
+
         StyledModal.showCentered(dlg, root, 440);
     }
 }

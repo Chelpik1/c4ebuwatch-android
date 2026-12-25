@@ -1,6 +1,7 @@
 package fun.c4ebu.watch.app;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
@@ -12,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -607,14 +609,53 @@ public class DetailActivity extends Activity {
     }
 
     private void startTorrent(final JacRedClient.TorrentItem t, final boolean keepPermanent) {
-        detailDots.setVisibility(View.VISIBLE); detailDots.setAnimating(true);
         final boolean useServer = TorrServerClient.isConfigured(DetailActivity.this) && !keepPermanent;
-        tvStreamStatus.setText(useServer ? "TorrServer: подключаем раздачу..." : "Получаем торрент-файл и список видео...");
+        if (useServer) {
+            executeTorrentPrepare(t, null, keepPermanent, true);
+            return;
+        }
+        // Step 1: Quickly fetch .torrent over HTTPS (or keep magnet) while VPN may still be ON
+        detailDots.setVisibility(View.VISIBLE); detailDots.setAnimating(true);
+        tvStreamStatus.setText("Загружаем .torrent файл / магнет-ссылку...");
+        executor.execute(new Runnable() {
+            @Override public void run() {
+                final byte[] prefetched = LocalTorrentEngine.fetchTorrentBytesOverHttps(t.magnet, t.torrentUrl);
+                final boolean hasFile = prefetched != null && prefetched.length > 200;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        detailDots.setAnimating(false); detailDots.setVisibility(View.GONE);
+                        if (VpnHelper.shouldWarnDisableVpnForP2P(DetailActivity.this)) {
+                            VpnHelper.showDisableVpnForPlaybackDialog(
+                                DetailActivity.this,
+                                hasFile,
+                                new VpnHelper.OnProceedListener() {
+                                    @Override public void onProceed() {
+                                        executeTorrentPrepare(t, prefetched, keepPermanent, false);
+                                    }
+                                },
+                                new VpnHelper.OnProceedListener() {
+                                    @Override public void onProceed() {
+                                        showServerKeyDialog(t, keepPermanent);
+                                    }
+                                });
+                        } else {
+                            executeTorrentPrepare(t, prefetched, keepPermanent, false);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void executeTorrentPrepare(
+            final JacRedClient.TorrentItem t, final byte[] prefetched, final boolean keepPermanent, final boolean useServer) {
+        detailDots.setVisibility(View.VISIBLE); detailDots.setAnimating(true);
+        tvStreamStatus.setText(useServer ? "Сервер: подключаем раздачу..." : "P2P: подключаемся к пирам...");
         executor.execute(new Runnable() {
             @Override public void run() {
                 final LocalTorrentEngine.PrepareResult res = useServer
                     ? TorrServerClient.prepareOnServer(DetailActivity.this, t.magnet, item.title, item.poster)
-                    : LocalTorrentEngine.prepareMagnet(DetailActivity.this, t.magnet, t.torrentUrl, item.title, keepPermanent);
+                    : LocalTorrentEngine.prepareMagnet(DetailActivity.this, t.magnet, t.torrentUrl, prefetched, item.title, keepPermanent);
                 ui.post(new Runnable() {
                     @Override public void run() {
                         detailDots.setAnimating(false); detailDots.setVisibility(View.GONE);
@@ -625,7 +666,7 @@ public class DetailActivity extends Activity {
                             return;
                         }
                         if (res.files.size() == 1) {
-                            confirmVpnAndLaunchTorrent(t, res.key, res.files.get(0), keepPermanent, 0, -1);
+                            launchTorrentFile(t, res.key, res.files.get(0), keepPermanent, 0, -1);
                         } else {
                             String[] names = new String[res.files.size()];
                             for (int i = 0; i < names.length; i++) {
@@ -634,7 +675,7 @@ public class DetailActivity extends Activity {
                             StyledModal.showChoice(DetailActivity.this, "Выбери серию / файл", names, 0, null,
                                 new StyledModal.OnPickListener() {
                                     @Override public void onPick(int idx) {
-                                        confirmVpnAndLaunchTorrent(t, res.key, res.files.get(idx), keepPermanent, 0, -1);
+                                        launchTorrentFile(t, res.key, res.files.get(idx), keepPermanent, 0, -1);
                                     }
                                 });
                         }
@@ -644,13 +685,103 @@ public class DetailActivity extends Activity {
         });
     }
 
+    private void showServerKeyDialog(final JacRedClient.TorrentItem t, final boolean keepPermanent) {
+        final Dialog dlg = StyledModal.createBase(this);
+        ThemeManager.Palette p = ThemeManager.current(this);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) ThemeManager.dp(this, 18);
+        root.setPadding(pad, pad, pad, pad);
+        root.setBackground(ThemeManager.makeModalBg(this));
+
+        TextView tvT = new TextView(this);
+        tvT.setText("Ключ для сервера");
+        tvT.setTextSize(17);
+        tvT.setTextColor(p.text);
+        FontHelper.display(tvT);
+        root.addView(tvT);
+
+        TextView tvH = new TextView(this);
+        tvH.setText("Введи адрес сервера (TorrServer) и ключ доступа (покупается отдельно).");
+        tvH.setTextSize(12);
+        tvH.setTextColor(p.textSecondary);
+        FontHelper.body(tvH);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hlp.topMargin = (int) ThemeManager.dp(this, 8);
+        hlp.bottomMargin = (int) ThemeManager.dp(this, 12);
+        tvH.setLayoutParams(hlp);
+        root.addView(tvH);
+
+        int ep = (int) ThemeManager.dp(this, 11);
+        final EditText etUrl = new EditText(this);
+        etUrl.setHint("http://server:8090");
+        etUrl.setText(Config.getTorrServerUrl(this));
+        etUrl.setSingleLine(true);
+        etUrl.setTextSize(13);
+        etUrl.setTextColor(p.text);
+        etUrl.setHintTextColor(p.muted);
+        etUrl.setBackground(ThemeManager.makeInput(this));
+        etUrl.setPadding(ep, ep, ep, ep);
+        FontHelper.mono(etUrl);
+        root.addView(etUrl);
+
+        final EditText etKey = new EditText(this);
+        etKey.setHint("Ключ доступа (логин:пароль)");
+        etKey.setText(Config.getTorrServerAuth(this));
+        etKey.setSingleLine(true);
+        etKey.setTextSize(13);
+        etKey.setTextColor(p.text);
+        etKey.setHintTextColor(p.muted);
+        etKey.setBackground(ThemeManager.makeInput(this));
+        etKey.setPadding(ep, ep, ep, ep);
+        FontHelper.mono(etKey);
+        LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        klp.topMargin = (int) ThemeManager.dp(this, 8);
+        klp.bottomMargin = (int) ThemeManager.dp(this, 14);
+        etKey.setLayoutParams(klp);
+        root.addView(etKey);
+
+        int bp = (int) ThemeManager.dp(this, 12);
+        TextView btnSave = new TextView(this);
+        btnSave.setText("ПОДКЛЮЧИТЬ И СМОТРЕТЬ");
+        btnSave.setTextSize(11f);
+        btnSave.setGravity(Gravity.CENTER);
+        btnSave.setTextColor(p.primaryBtnText);
+        btnSave.setBackground(ThemeManager.makeButton(this, true));
+        btnSave.setPadding(bp, bp, bp, bp);
+        FontHelper.display(btnSave);
+        UiAnim.attachPressScale(btnSave);
+        btnSave.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String u = etUrl.getText().toString().trim();
+                String k = etKey.getText().toString().trim();
+                if (!u.startsWith("http://") && !u.startsWith("https://")) {
+                    Toast.makeText(DetailActivity.this, "Укажи корректный URL сервера (http://...)", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Config.setTorrServerUrl(DetailActivity.this, u);
+                Config.setTorrServerAuth(DetailActivity.this, k);
+                dlg.dismiss();
+                executeTorrentPrepare(t, null, keepPermanent, true);
+            }
+        });
+        root.addView(btnSave);
+        StyledModal.showCentered(dlg, root, 440);
+    }
+
     private void confirmVpnAndLaunchTorrent(
             final JacRedClient.TorrentItem t, final String key, final LocalTorrentEngine.TorrentFileEntry f,
             final boolean keepPermanent, final int resumeMs, final int audioIdx) {
         if (key != null && !key.isEmpty() && VpnHelper.shouldWarnDisableVpnForP2P(this)) {
-            VpnHelper.showDisableVpnForPlaybackDialog(this, new VpnHelper.OnProceedListener() {
+            VpnHelper.showDisableVpnForPlaybackDialog(this, true, new VpnHelper.OnProceedListener() {
                 @Override public void onProceed() {
                     launchTorrentFile(t, key, f, keepPermanent, resumeMs, audioIdx);
+                }
+            }, new VpnHelper.OnProceedListener() {
+                @Override public void onProceed() {
+                    showServerKeyDialog(t, keepPermanent);
                 }
             });
         } else {
