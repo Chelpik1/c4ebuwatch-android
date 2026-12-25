@@ -135,8 +135,8 @@ public class PlayerActivity extends Activity {
 
         FontHelper.display(tvPlayerTitle); FontHelper.mono(tvPlayerStats); FontHelper.mono(tvTimeCur); FontHelper.mono(tvTimeDur);
         FontHelper.bold(btnMarkAd); FontHelper.bold(btnHudAspect); FontHelper.bold(btnHudAudio);
-        FontHelper.bold(btnHudRew); FontHelper.bold(btnHudPlayPause); FontHelper.bold(btnHudFwd);
-        FontHelper.bold(btnSkipSegment);
+        FontHelper.bold(btnHudRew); FontHelper.display(btnHudPlayPause); FontHelper.bold(btnHudFwd);
+        FontHelper.display(btnSkipSegment);
 
         btnMarkAd.setBackground(ThemeManager.makeHudBtn(this, false));
         btnHudAspect.setBackground(ThemeManager.makeHudBtn(this, false));
@@ -146,6 +146,18 @@ public class PlayerActivity extends Activity {
         btnHudFwd.setBackground(ThemeManager.makeHudBtn(this, false));
         btnSkipSegment.setBackground(ThemeManager.makeHudBtn(this, true));
         btnSkipSegment.setTextColor(ThemeManager.current(this).accentText);
+        FontHelper.display(btnHudExit);
+        UiAnim.setLeftIcon(btnHudExit, R.drawable.ic_back, 0xFFFFFFFF, 16, 4);
+        UiAnim.setLeftIcon(btnMarkAd, R.drawable.ic_flag, 0xFFFFFFFF, 13, 5);
+        UiAnim.setLeftIcon(btnSkipSegment, R.drawable.ic_skip, ThemeManager.current(this).accentText, 14, 6);
+        UiAnim.attachPressScale(btnHudExit);
+        UiAnim.attachPressScale(btnMarkAd);
+        UiAnim.attachPressScale(btnHudAspect);
+        UiAnim.attachPressScale(btnHudAudio);
+        UiAnim.attachPressScale(btnHudRew);
+        UiAnim.attachPressScale(btnHudPlayPause);
+        UiAnim.attachPressScale(btnHudFwd);
+        UiAnim.attachPressScale(btnSkipSegment);
 
         String title = getIntent().getStringExtra("title");
         torrKey = getIntent().getStringExtra("torrKey"); if (torrKey == null) torrKey = "";
@@ -211,7 +223,7 @@ public class PlayerActivity extends Activity {
                     scheduleHide();
                 } else if (state == Player.STATE_ENDED) {
                     setHud(true);
-                    btnHudPlayPause.setText("▶ ИГРАТЬ");
+                    btnHudPlayPause.setText("ИГРАТЬ");
                 }
             }
         });
@@ -234,7 +246,7 @@ public class PlayerActivity extends Activity {
         if (hit != null) {
             if (AdSkipStore.isAutoSkipEnabled(this) && "ad".equals(hit.kind)) {
                 player.seekTo(hit.endSec * 1000L);
-                showGesture("Реклама пропущена »");
+                showGesture("Реклама пропущена");
                 btnSkipSegment.setVisibility(View.GONE);
                 activeSkip = null;
                 return;
@@ -256,7 +268,7 @@ public class PlayerActivity extends Activity {
             @Override public void onClick(View v) {
                 if (activeSkip != null && player != null) {
                     player.seekTo(activeSkip.endSec * 1000L);
-                    showGesture("Пропущено »");
+                    showGesture("Пропущено");
                     btnSkipSegment.setVisibility(View.GONE);
                     activeSkip = null;
                 }
@@ -291,8 +303,8 @@ public class PlayerActivity extends Activity {
         });
         btnHudPlayPause.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (player.isPlaying()) { player.pause(); btnHudPlayPause.setText("▶ ИГРАТЬ"); saveHist(player.getCurrentPosition(), player.getDuration()); }
-                else { player.play(); btnHudPlayPause.setText("❚❚ ПАУЗА"); scheduleHide(); }
+                if (player.isPlaying()) { player.pause(); btnHudPlayPause.setText("ИГРАТЬ"); saveHist(player.getCurrentPosition(), player.getDuration()); }
+                else { player.play(); btnHudPlayPause.setText("ПАУЗА"); scheduleHide(); }
             }
         });
         btnHudAspect.setOnClickListener(new View.OnClickListener() {
@@ -316,7 +328,7 @@ public class PlayerActivity extends Activity {
             @Override public boolean onDoubleTap(MotionEvent e) {
                 boolean right = e.getX() > getResources().getDisplayMetrics().widthPixels / 2f;
                 seekDelta(right ? 10000 : -10000);
-                showGesture(right ? "+10 сек »" : "« -10 сек");
+                showGesture(right ? "+10 сек" : "-10 сек");
                 return true;
             }
             @Override public boolean onDown(MotionEvent e) {

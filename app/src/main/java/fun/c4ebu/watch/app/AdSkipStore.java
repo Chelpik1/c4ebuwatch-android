@@ -52,9 +52,9 @@ public final class AdSkipStore {
         }
 
         public String getButtonLabel() {
-            if ("opening".equals(kind)) return "ПРОПУСТИТЬ ОПЕНИНГ »";
-            if ("ending".equals(kind)) return "ПРОПУСТИТЬ ЭНДИНГ »";
-            return "ПРОПУСТИТЬ РЕКЛАМУ »";
+            if ("opening".equals(kind)) return "ПРОПУСТИТЬ ОПЕНИНГ";
+            if ("ending".equals(kind)) return "ПРОПУСТИТЬ ЭНДИНГ";
+            return "ПРОПУСТИТЬ РЕКЛАМУ";
         }
     }
 

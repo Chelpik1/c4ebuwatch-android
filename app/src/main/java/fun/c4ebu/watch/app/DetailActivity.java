@@ -11,6 +11,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -35,11 +36,12 @@ public class DetailActivity extends Activity {
 
     private TitleItem item;
     private WatchHistoryStore.Entry saved;
+    private VpnHelper.IpRegion ipRegion = null;
     private final List<JacRedClient.TorrentItem> torrents = new ArrayList<JacRedClient.TorrentItem>();
     private final List<KodikClient.KodikTranslation> kodikList = new ArrayList<KodikClient.KodikTranslation>();
     private final List<OnlineFallbackResolver.OnlineSource> onlineSources = new ArrayList<OnlineFallbackResolver.OnlineSource>();
 
-    private boolean showTorrents = false; // Kodik (Online) is PRIMARY by default
+    private boolean showTorrents = false; // Kodik is PRIMARY by default
     private int selectedKodikIdx = 0;
     private int selectedEpisodeIdx = 0;
 
@@ -82,12 +84,33 @@ public class DetailActivity extends Activity {
         btnVoice = (TextView) findViewById(R.id.btnVoice);
         btnEpisode = (TextView) findViewById(R.id.btnEpisode);
 
-        FontHelper.bold(btnBack); FontHelper.brand(tvDetailBrand); FontHelper.display(tvDetailTitle);
-        FontHelper.body(tvDetailOrig); FontHelper.mono(tvDetailExtra); FontHelper.body(tvDetailDesc);
-        FontHelper.bold(btnResume); FontHelper.bold(btnPlay); FontHelper.bold(btnDownload);
-        FontHelper.bold(btnWaitRelease); FontHelper.body(tvVpnBanner);
-        FontHelper.mono(tvStreamStatus); FontHelper.bold(tabTorrents); FontHelper.bold(tabOnline);
-        FontHelper.bold(btnVoice); FontHelper.bold(btnEpisode);
+        // Unbounded on primary action buttons and headers
+        FontHelper.display(btnBack);
+        FontHelper.brand(tvDetailBrand);
+        FontHelper.display(tvDetailTitle);
+        FontHelper.body(tvDetailOrig);
+        FontHelper.mono(tvDetailExtra);
+        FontHelper.body(tvDetailDesc);
+        FontHelper.display(btnResume);
+        FontHelper.display(btnPlay);
+        FontHelper.display(btnDownload);
+        FontHelper.display(btnWaitRelease);
+        FontHelper.body(tvVpnBanner);
+        FontHelper.mono(tvStreamStatus);
+        FontHelper.display(tabTorrents);
+        FontHelper.display(tabOnline);
+        FontHelper.bold(btnVoice);
+        FontHelper.bold(btnEpisode);
+
+        UiAnim.attachPressScale(btnBack);
+        UiAnim.attachPressScale(btnResume);
+        UiAnim.attachPressScale(btnPlay);
+        UiAnim.attachPressScale(btnDownload);
+        UiAnim.attachPressScale(btnWaitRelease);
+        UiAnim.attachPressScale(tabTorrents);
+        UiAnim.attachPressScale(tabOnline);
+        UiAnim.attachPressScale(btnVoice);
+        UiAnim.attachPressScale(btnEpisode);
 
         btnBack.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { finish(); } });
         btnResume.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { resumeSaved(); } });
@@ -119,7 +142,7 @@ public class DetailActivity extends Activity {
                 boolean watching = ReleaseWatchStore.toggle(DetailActivity.this, item);
                 refreshWaitButton();
                 Toast.makeText(DetailActivity.this,
-                    watching ? "Уведомим, когда появится раздача!" : "Убрано из ожидания",
+                    watching ? "Уведомим, когда появится раздача" : "Убрано из ожидания",
                     Toast.LENGTH_SHORT).show();
             }
         });
@@ -128,10 +151,10 @@ public class DetailActivity extends Activity {
         btnEpisode.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { pickKodikEpisode(); } });
 
         tabTorrents.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showTorrents = true; refreshTabs(); }
+            @Override public void onClick(View v) { showTorrents = true; refreshTabs(true); }
         });
         tabOnline.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showTorrents = false; refreshTabs(); }
+            @Override public void onClick(View v) { showTorrents = false; refreshTabs(true); }
         });
 
         applyTheme();
@@ -145,7 +168,12 @@ public class DetailActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refreshResume();
-        refreshVpnBanner();
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        overridePendingTransition(0, R.anim.fade_out_fast);
     }
 
     private void applyTheme() {
@@ -153,16 +181,25 @@ public class DetailActivity extends Activity {
         detailRoot.setBackgroundColor(p.bg);
         detailScrim.setBackground(ThemeManager.makeDetailScrim(this));
         btnBack.setBackground(ThemeManager.makePill(this, false)); btnBack.setTextColor(p.text);
+        UiAnim.setLeftIcon(btnBack, R.drawable.ic_back, p.text, 16, 4);
+
         tvDetailBrand.setText(ThemeManager.makeBrandSpannable(this));
         tvDetailTitle.setTextColor(p.text); tvDetailOrig.setTextColor(p.muted);
         tvDetailExtra.setTextColor(p.muted); tvDetailDesc.setTextColor(p.textSecondary);
+
         btnResume.setBackground(ThemeManager.makePill(this, true)); btnResume.setTextColor(p.accentText);
+        UiAnim.setLeftIcon(btnResume, R.drawable.ic_play, p.accentText, 16, 6);
+
         btnPlay.setBackground(ThemeManager.makeButton(this, true)); btnPlay.setTextColor(p.primaryBtnText);
+        UiAnim.setLeftIcon(btnPlay, R.drawable.ic_play, p.primaryBtnText, 17, 6);
+
         btnDownload.setBackground(ThemeManager.makeButton(this, false)); btnDownload.setTextColor(p.text);
+        UiAnim.setLeftIcon(btnDownload, R.drawable.ic_download, p.text, 17, 6);
+
         detailDots.setDotColor(p.accent); tvStreamStatus.setTextColor(p.accent);
         btnVoice.setBackground(ThemeManager.makeButton(this, false)); btnVoice.setTextColor(p.text);
         btnEpisode.setBackground(ThemeManager.makeButton(this, false)); btnEpisode.setTextColor(p.text);
-        refreshTabs();
+        refreshTabs(false);
         refreshVpnBanner();
     }
 
@@ -171,37 +208,54 @@ public class DetailActivity extends Activity {
         ThemeManager.Palette p = ThemeManager.current(this);
         btnWaitRelease.setBackground(ThemeManager.makePill(this, w));
         btnWaitRelease.setTextColor(w ? p.accentText : p.text);
-        btnWaitRelease.setText(w ? "✓  В СПИСКЕ ОЖИДАНИЯ РЕЛИЗА" : "🔔  ЖДУ РЕЛИЗ НА ТОРРЕНТАХ");
+        btnWaitRelease.setText(w ? "В СПИСКЕ ОЖИДАНИЯ РЕЛИЗА" : "ЖДУ РЕЛИЗ НА ТОРРЕНТАХ");
+        UiAnim.setLeftIcon(btnWaitRelease, w ? R.drawable.ic_bell_check : R.drawable.ic_bell, w ? p.accentText : p.accent, 16, 8);
     }
 
     private void refreshVpnBanner() {
         ThemeManager.Palette p = ThemeManager.current(this);
-        boolean vpn = VpnHelper.isVpnActive(this);
         GradientDrawable gd = new GradientDrawable();
-        gd.setCornerRadius(ThemeManager.dp(this, 10));
-        if (vpn) {
-            gd.setColor(0x2615803D);
+        gd.setCornerRadius(ThemeManager.dp(this, 12));
+        if (ipRegion == null) {
+            gd.setColor(0x22818CF8);
+            gd.setStroke((int) ThemeManager.dp(this, 1), p.border);
+            tvVpnBanner.setTextColor(p.text);
+            tvVpnBanner.setText("Определяем регион IP для выбора прямого парсинга или JacRed...");
+            UiAnim.setLeftIcon(tvVpnBanner, R.drawable.ic_globe, p.accent, 18, 10);
+        } else if (!ipRegion.isRussian) {
+            gd.setColor(0x2415803D);
             gd.setStroke((int) ThemeManager.dp(this, 1), 0xFF34D399);
             tvVpnBanner.setTextColor(p.text);
-            tvVpnBanner.setText("🛡 VPN активен — торренты ищутся напрямую (Rutor / NNM-Club / RuTracker). Лимит JacRed не тратится.");
+            String cc = ipRegion.countryCode.isEmpty() ? "VPN" : ipRegion.countryCode;
+            tvVpnBanner.setText("Зарубежный IP (" + cc + ") — прямой парсинг Rutor / NNM-Club / RuTracker (таймаут 15с, затем резерв JacRed).");
+            UiAnim.setLeftIcon(tvVpnBanner, R.drawable.ic_shield, 0xFF34D399, 18, 10);
         } else {
             gd.setColor(0x26B45309);
             gd.setStroke((int) ThemeManager.dp(this, 1), 0xFFF59E0B);
             tvVpnBanner.setTextColor(p.text);
-            tvVpnBanner.setText("⚠ Торренты грузятся только с VPN. Сейчас VPN выключен — подключён резервный JacRed (это может занять больше времени).");
+            tvVpnBanner.setText("Обнаружен РФ IP — прямой поиск торрентов работает только с VPN. Сейчас подключён JacRed (может занять больше времени).");
+            UiAnim.setLeftIcon(tvVpnBanner, R.drawable.ic_warning, 0xFFF59E0B, 18, 10);
         }
         tvVpnBanner.setBackground(gd);
         tvVpnBanner.setVisibility(showTorrents ? View.VISIBLE : View.GONE);
     }
 
-    private void refreshTabs() {
+    private void refreshTabs(boolean animate) {
         ThemeManager.Palette p = ThemeManager.current(this);
         tabTorrents.setBackground(ThemeManager.makePill(this, showTorrents));
         tabTorrents.setTextColor(showTorrents ? p.accentText : p.text);
         tabOnline.setBackground(ThemeManager.makePill(this, !showTorrents));
         tabOnline.setTextColor(!showTorrents ? p.accentText : p.text);
-        torrentsContainer.setVisibility(showTorrents ? View.VISIBLE : View.GONE);
-        onlineSection.setVisibility(showTorrents ? View.GONE : View.VISIBLE);
+        if (animate) {
+            if (showTorrents) {
+                UiAnim.crossfadeShow(torrentsContainer, onlineSection);
+            } else {
+                UiAnim.crossfadeShow(onlineSection, torrentsContainer);
+            }
+        } else {
+            torrentsContainer.setVisibility(showTorrents ? View.VISIBLE : View.GONE);
+            onlineSection.setVisibility(showTorrents ? View.GONE : View.VISIBLE);
+        }
         refreshVpnBanner();
     }
 
@@ -209,8 +263,8 @@ public class DetailActivity extends Activity {
         saved = WatchHistoryStore.find(this, item.getUniqueKey());
         if (saved != null && saved.currentTime >= 5) {
             btnResume.setVisibility(View.VISIBLE);
-            String v = (saved.voice != null && !saved.voice.isEmpty()) ? (" • " + saved.voice) : "";
-            btnResume.setText("▶  ПРОДОЛЖИТЬ С " + WatchHistoryStore.fmtSec(saved.currentTime) + v);
+            String v = (saved.voice != null && !saved.voice.isEmpty()) ? (" · " + saved.voice) : "";
+            btnResume.setText("ПРОДОЛЖИТЬ С " + WatchHistoryStore.fmtSec(saved.currentTime) + v);
         } else {
             btnResume.setVisibility(View.GONE);
         }
@@ -221,35 +275,38 @@ public class DetailActivity extends Activity {
         tvDetailOrig.setText(item.origTitle);
         tvDetailOrig.setVisibility(item.origTitle.isEmpty() || item.origTitle.equalsIgnoreCase(item.title) ? View.GONE : View.VISIBLE);
         metaChipsRow.removeAllViews();
-        if (item.year > 0) addMeta(String.valueOf(item.year), false);
-        if (item.rating > 0.1) addMeta(String.format(Locale.US, "★ %.1f", item.rating), true);
-        addMeta(item.getKindLabel(), false);
-        if (!item.duration.isEmpty()) addMeta(item.duration, false);
-        tvDetailExtra.setText(item.genres + (item.countries.isEmpty() ? "" : " • " + item.countries));
+        if (item.year > 0) addMeta(String.valueOf(item.year), false, 0);
+        if (item.rating > 0.1) addMeta(String.format(Locale.US, "%.1f", item.rating), true, R.drawable.ic_star);
+        addMeta(item.getKindLabel(), false, 0);
+        if (!item.duration.isEmpty()) addMeta(item.duration, false, 0);
+        tvDetailExtra.setText(item.genres + (item.countries.isEmpty() ? "" : " · " + item.countries));
         tvDetailDesc.setText(item.description.isEmpty() ? "Загружаем описание..." : item.description);
         ImageLoader.load(ivDetailPoster, null, item.poster, 400);
         ImageLoader.load(detailBackdrop, null, item.backdrop.isEmpty() ? item.poster : item.backdrop, 760);
     }
 
-    private void addMeta(String t, boolean hi) {
+    private void addMeta(String t, boolean hi, int iconRes) {
         ThemeManager.Palette p = ThemeManager.current(this);
         TextView tv = new TextView(this);
-        tv.setText(t); tv.setTextSize(10.5f); FontHelper.mono(tv);
-        tv.setPadding((int) ThemeManager.dp(this, 8), (int) ThemeManager.dp(this, 4), (int) ThemeManager.dp(this, 8), (int) ThemeManager.dp(this, 4));
-        tv.setBackground(ThemeManager.makeBadge(this, hi)); tv.setTextColor(hi ? p.accentText : p.text);
+        tv.setText(t); tv.setTextSize(10.5f); tv.setGravity(Gravity.CENTER_VERTICAL); FontHelper.mono(tv);
+        tv.setPadding((int) ThemeManager.dp(this, 9), (int) ThemeManager.dp(this, 4), (int) ThemeManager.dp(this, 9), (int) ThemeManager.dp(this, 4));
+        tv.setBackground(ThemeManager.makeBadge(this, hi));
+        int fg = hi ? p.accentText : p.text;
+        tv.setTextColor(fg);
+        if (iconRes != 0) UiAnim.setLeftIcon(tv, iconRes, fg, 12, 4);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = (int) ThemeManager.dp(this, 6); tv.setLayoutParams(lp); metaChipsRow.addView(tv);
     }
 
     private void loadAll() {
         detailDots.setVisibility(View.VISIBLE); detailDots.setAnimating(true);
-        tvStreamStatus.setText("Ищем Kodik (основной источник)...");
+        tvStreamStatus.setText("Ищем Kodik (строгое совпадение) и проверяем IP...");
         executor.execute(new Runnable() {
             @Override public void run() {
                 CatalogApi.enrichDetails(item);
                 ui.post(new Runnable() { @Override public void run() { bindInfo(); } });
 
-                // 1. PRIMARY: Kodik (modeled on KomboKowatch)
+                // 1. PRIMARY: Strict Kodik search (ported from film.js)
                 final List<KodikClient.KodikTranslation> kList = KodikClient.search(item);
                 ui.post(new Runnable() {
                     @Override public void run() {
@@ -260,15 +317,15 @@ public class DetailActivity extends Activity {
                         updateKodikControls();
                         tabOnline.setText("KODIK / ОНЛАЙН (" + kodikList.size() + ")");
                         if (!kodikList.isEmpty()) {
-                            tvStreamStatus.setText("Kodik готов: " + kodikList.size() + " озвучек (без рекламы)");
+                            tvStreamStatus.setText("Kodik готов: " + kodikList.size() + " озвучек");
                             tvStreamStatus.setTextColor(ThemeManager.current(DetailActivity.this).okColor);
                             showTorrents = false;
-                            refreshTabs();
+                            refreshTabs(false);
                         }
                     }
                 });
 
-                // 2. Fallback online balancers
+                // 2. Online fallback balancers
                 final List<OnlineFallbackResolver.OnlineSource> on = OnlineFallbackResolver.resolve(item, 1);
                 ui.post(new Runnable() {
                     @Override public void run() {
@@ -278,22 +335,29 @@ public class DetailActivity extends Activity {
                     }
                 });
 
-                // 3. Torrents: Direct multi-tracker parsing when VPN is active; JacRed fallback when VPN is off
-                final boolean vpnActive = VpnHelper.isVpnActive(DetailActivity.this);
+                // 3. Fast IP check: RU IP -> JacRed; Foreign IP -> DirectTrackerClient (15s timeout) -> fallback JacRed
+                final VpnHelper.IpRegion region = VpnHelper.checkIpRegion(DetailActivity.this, false);
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        ipRegion = region;
+                        refreshVpnBanner();
+                    }
+                });
+
                 final boolean allow4k = Config.isAllow4kHevc(DetailActivity.this);
                 final String sourceLabel;
                 List<JacRedClient.TorrentItem> foundTorrents;
-                if (vpnActive) {
+                if (!region.isRussian) {
                     foundTorrents = DirectTrackerClient.searchAll(item.title, item.origTitle, item.year, allow4k);
                     if (foundTorrents.isEmpty()) {
                         foundTorrents = JacRedClient.search(item.title, item.origTitle, item.year, item.isSeriesLike(), allow4k);
-                        sourceLabel = "резервный JacRed";
+                        sourceLabel = "JacRed (таймаут 15с)";
                     } else {
-                        sourceLabel = "прямой парсинг трекеров";
+                        sourceLabel = "прямой парсинг (" + region.countryCode + ")";
                     }
                 } else {
                     foundTorrents = JacRedClient.search(item.title, item.origTitle, item.year, item.isSeriesLike(), allow4k);
-                    sourceLabel = "JacRed (без VPN)";
+                    sourceLabel = "JacRed (РФ IP)";
                 }
 
                 final List<JacRedClient.TorrentItem> finalTorrents = foundTorrents;
@@ -307,11 +371,11 @@ public class DetailActivity extends Activity {
                         detailDots.setVisibility(View.GONE);
                         if (kodikList.isEmpty() && !torrents.isEmpty()) {
                             showTorrents = true;
-                            refreshTabs();
-                            tvStreamStatus.setText("Найдено раздач: " + torrents.size() + " (" + sourceLabel + ")");
+                            refreshTabs(true);
+                            tvStreamStatus.setText("Найдено раздач: " + torrents.size() + " · " + sourceLabel);
                             tvStreamStatus.setTextColor(ThemeManager.current(DetailActivity.this).okColor);
                         } else if (!kodikList.isEmpty()) {
-                            tvStreamStatus.setText("Kodik: " + kodikList.size() + " • Торрентов: " + torrents.size() + " (" + sourceLabel + ")");
+                            tvStreamStatus.setText("Kodik: " + kodikList.size() + " · Торренты: " + torrents.size() + " (" + sourceLabel + ")");
                         } else {
                             tvStreamStatus.setText("Раздач пока нет — добавь в «Жду релиз»");
                         }
@@ -323,7 +387,7 @@ public class DetailActivity extends Activity {
 
     private void updateKodikControls() {
         if (kodikList.isEmpty()) {
-            btnVoice.setText("Озвучка: нет");
+            btnVoice.setText("Озвучка: нет в Kodik");
             btnEpisode.setVisibility(View.GONE);
             return;
         }
@@ -378,51 +442,62 @@ public class DetailActivity extends Activity {
             torrentsContainer.addView(em);
             return;
         }
-        int pad = (int) ThemeManager.dp(this, 12);
+        int pad = (int) ThemeManager.dp(this, 13);
+        int idx = 0;
         for (final JacRedClient.TorrentItem t : torrents) {
             LinearLayout card = new LinearLayout(this);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(pad, pad, pad, pad);
             card.setBackground(ThemeManager.makeCard(this));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = (int) ThemeManager.dp(this, 8);
+            lp.bottomMargin = (int) ThemeManager.dp(this, 10);
             card.setLayoutParams(lp);
+            UiAnim.attachPressScale(card);
 
+            HorizontalScrollView hsv = new HorizontalScrollView(this);
+            hsv.setHorizontalScrollBarEnabled(false);
             LinearLayout badges = new LinearLayout(this);
             badges.setOrientation(LinearLayout.HORIZONTAL);
             badges.setGravity(Gravity.CENTER_VERTICAL);
-            addBadge(badges, t.quality, p.accent, p.accentText);
-            addBadge(badges, t.codec, t.isHevc ? 0xFFB45309 : 0xFF15803D, Color.WHITE);
-            addBadge(badges, t.size, p.surfaceFocus, p.text);
-            addBadge(badges, "▲ " + t.seeds + " / " + t.peers, t.seeds >= 20 ? 0xFF15803D : 0xFFB45309, Color.WHITE);
+            addBadge(badges, t.quality, p.accent, p.accentText, 0);
+            addBadge(badges, t.codec, t.isHevc ? 0xFFB45309 : 0xFF15803D, Color.WHITE, 0);
+            addBadge(badges, t.size, p.surfaceFocus, p.text, 0);
+            addBadge(badges, t.seeds + " / " + t.peers, t.seeds >= 20 ? 0xFF15803D : 0xFFB45309, Color.WHITE, R.drawable.ic_seed);
             if (t.adWarning != null && !t.adWarning.isEmpty()) {
-                addBadge(badges, "⚠ " + t.adWarning, 0xFFB91C1C, Color.WHITE);
+                addBadge(badges, t.adWarning, 0xFFB91C1C, Color.WHITE, R.drawable.ic_warning);
             }
-            card.addView(badges);
+            hsv.addView(badges);
+            card.addView(hsv);
 
             TextView tvT = new TextView(this);
-            tvT.setText(t.title); tvT.setTextSize(12); tvT.setMaxLines(2); tvT.setTextColor(p.text); FontHelper.body(tvT);
+            tvT.setText(t.title); tvT.setTextSize(12.5f); tvT.setMaxLines(2); tvT.setTextColor(p.text); FontHelper.body(tvT);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tlp.topMargin = (int) ThemeManager.dp(this, 6);
+            tlp.topMargin = (int) ThemeManager.dp(this, 8);
             tvT.setLayoutParams(tlp);
             card.addView(tvT);
 
             TextView tvV = new TextView(this);
-            tvV.setText(t.voice + " • " + t.tracker); tvV.setTextSize(10.5f); tvV.setTextColor(p.muted); FontHelper.mono(tvV);
+            tvV.setText(t.voice + " · " + t.tracker); tvV.setTextSize(10.5f); tvV.setTextColor(p.muted); FontHelper.mono(tvV);
+            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            vlp.topMargin = (int) ThemeManager.dp(this, 4);
+            tvV.setLayoutParams(vlp);
             card.addView(tvV);
 
             card.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startTorrent(t, false); } });
             torrentsContainer.addView(card);
+            if (idx < 8) UiAnim.fadeSlideIn(card, idx * 35);
+            idx++;
         }
     }
 
-    private void addBadge(LinearLayout r, String txt, int bg, int fg) {
+    private void addBadge(LinearLayout r, String txt, int bg, int fg, int iconRes) {
         TextView tv = new TextView(this);
-        tv.setText(txt); tv.setTextSize(9.5f); tv.setTextColor(fg); FontHelper.mono(tv);
-        tv.setPadding((int) ThemeManager.dp(this, 6), (int) ThemeManager.dp(this, 3), (int) ThemeManager.dp(this, 6), (int) ThemeManager.dp(this, 3));
+        tv.setText(txt); tv.setTextSize(9.5f); tv.setTextColor(fg); tv.setGravity(Gravity.CENTER_VERTICAL); FontHelper.mono(tv);
+        tv.setPadding((int) ThemeManager.dp(this, 7), (int) ThemeManager.dp(this, 4), (int) ThemeManager.dp(this, 7), (int) ThemeManager.dp(this, 4));
+        if (iconRes != 0) UiAnim.setLeftIcon(tv, iconRes, fg, 12, 4);
         GradientDrawable gd = new GradientDrawable(); gd.setColor(bg); gd.setCornerRadius(ThemeManager.dp(this, 6)); tv.setBackground(gd);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = (int) ThemeManager.dp(this, 5); tv.setLayoutParams(lp); r.addView(tv);
+        lp.rightMargin = (int) ThemeManager.dp(this, 6); tv.setLayoutParams(lp); r.addView(tv);
     }
 
     private void renderOnline() {
@@ -430,9 +505,11 @@ public class DetailActivity extends Activity {
         ThemeManager.Palette p = ThemeManager.current(this);
         if (!kodikList.isEmpty()) {
             TextView kBtn = new TextView(this);
-            kBtn.setText("Kodik (без рекламы)"); kBtn.setTextSize(12); FontHelper.bold(kBtn);
-            kBtn.setPadding((int) ThemeManager.dp(this, 14), (int) ThemeManager.dp(this, 9), (int) ThemeManager.dp(this, 14), (int) ThemeManager.dp(this, 9));
+            kBtn.setText("Kodik (без рекламы)"); kBtn.setTextSize(11.5f); FontHelper.display(kBtn);
+            kBtn.setPadding((int) ThemeManager.dp(this, 14), (int) ThemeManager.dp(this, 10), (int) ThemeManager.dp(this, 14), (int) ThemeManager.dp(this, 10));
             kBtn.setBackground(ThemeManager.makePill(this, true)); kBtn.setTextColor(p.accentText);
+            UiAnim.setLeftIcon(kBtn, R.drawable.ic_play, p.accentText, 14, 6);
+            UiAnim.attachPressScale(kBtn);
             LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             klp.rightMargin = (int) ThemeManager.dp(this, 8); kBtn.setLayoutParams(klp);
             kBtn.setOnClickListener(new View.OnClickListener() {
@@ -442,9 +519,10 @@ public class DetailActivity extends Activity {
         }
         for (final OnlineFallbackResolver.OnlineSource s : onlineSources) {
             TextView tv = new TextView(this);
-            tv.setText(s.label); tv.setTextSize(12); FontHelper.bold(tv);
-            tv.setPadding((int) ThemeManager.dp(this, 14), (int) ThemeManager.dp(this, 9), (int) ThemeManager.dp(this, 14), (int) ThemeManager.dp(this, 9));
+            tv.setText(s.label); tv.setTextSize(11.5f); FontHelper.bold(tv);
+            tv.setPadding((int) ThemeManager.dp(this, 14), (int) ThemeManager.dp(this, 10), (int) ThemeManager.dp(this, 14), (int) ThemeManager.dp(this, 10));
             tv.setBackground(ThemeManager.makePill(this, false)); tv.setTextColor(p.text);
+            UiAnim.attachPressScale(tv);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = (int) ThemeManager.dp(this, 8); tv.setLayoutParams(lp);
             tv.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { openOnline(s); } });
@@ -488,7 +566,7 @@ public class DetailActivity extends Activity {
                         h.sourceType = "kodik"; h.kodikLink = targetLink; h.fileIdx = epIdx;
 
                         Intent i = new Intent(DetailActivity.this, PlayerActivity.class);
-                        i.putExtra("title", item.title + (finalEpLabel.isEmpty() ? "" : " • " + finalEpLabel) + " (" + kt.voiceTitle + ")");
+                        i.putExtra("title", item.title + (finalEpLabel.isEmpty() ? "" : " · " + finalEpLabel) + " (" + kt.voiceTitle + ")");
                         i.putExtra("streamUrl", res.streamUrl);
                         i.putExtra("referer", res.referer);
                         i.putExtra("fileIdx", epIdx);
@@ -496,6 +574,7 @@ public class DetailActivity extends Activity {
                         i.putExtra("history", h);
                         i.putExtra("skipSegments", new ArrayList<AdSkipStore.SkipSegment>(res.skipSegments));
                         startActivity(i);
+                        overridePendingTransition(R.anim.slide_in_up, R.anim.fade_out_fast);
                     }
                 });
             }
@@ -541,7 +620,7 @@ public class DetailActivity extends Activity {
     private void confirmVpnAndLaunchTorrent(
             final JacRedClient.TorrentItem t, final String key, final LocalTorrentEngine.TorrentFileEntry f,
             final boolean keepPermanent, final int resumeMs, final int audioIdx) {
-        if (VpnHelper.isVpnActive(this)) {
+        if (VpnHelper.shouldWarnDisableVpnForP2P(this)) {
             VpnHelper.showDisableVpnForPlaybackDialog(this, new VpnHelper.OnProceedListener() {
                 @Override public void onProceed() {
                     launchTorrentFile(t, key, f, keepPermanent, resumeMs, audioIdx);
@@ -563,7 +642,7 @@ public class DetailActivity extends Activity {
         h.sourceType = "torrent";
 
         Intent i = new Intent(this, PlayerActivity.class);
-        i.putExtra("title", item.title + (item.isSeriesLike() ? " • " + f.name : ""));
+        i.putExtra("title", item.title + (item.isSeriesLike() ? " · " + f.name : ""));
         i.putExtra("torrKey", key);
         i.putExtra("fileIdx", f.index);
         i.putExtra("streamUrl", f.streamUrl);
@@ -572,6 +651,7 @@ public class DetailActivity extends Activity {
         i.putExtra("audioTrackIndex", audioIdx);
         i.putExtra("history", h);
         startActivity(i);
+        overridePendingTransition(R.anim.slide_in_up, R.anim.fade_out_fast);
     }
 
     private void resumeSaved() {
@@ -609,9 +689,10 @@ public class DetailActivity extends Activity {
 
     private void openOnline(OnlineFallbackResolver.OnlineSource s) {
         Intent i = new Intent(this, WebPlayerActivity.class);
-        i.putExtra("title", item.title + " • " + s.label);
+        i.putExtra("title", item.title + " · " + s.label);
         i.putExtra("url", s.url);
         i.putExtra("referer", s.referer);
         startActivity(i);
+        overridePendingTransition(R.anim.slide_in_up, R.anim.fade_out_fast);
     }
 }

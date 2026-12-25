@@ -6,13 +6,13 @@
     android:paddingLeft="14dp"
     android:paddingRight="14dp"
     android:paddingTop="12dp"
-    android:paddingBottom="6dp">
+    android:paddingBottom="8dp">
 
     <!-- Animated Hero Carousel Card -->
     <fun.c4ebu.watch.app.RoundedFrameLayout
         android:id="@+id/heroCard"
         android:layout_width="match_parent"
-        android:layout_height="230dp">
+        android:layout_height="242dp">
 
         <ImageView
             android:id="@+id/heroBackdrop"
@@ -38,7 +38,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:orientation="vertical"
-                android:paddingRight="12dp">
+                android:paddingRight="14dp">
 
                 <LinearLayout
                     android:layout_width="wrap_content"
@@ -90,18 +90,19 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:layout_marginTop="12dp">
+                    android:layout_marginTop="14dp">
 
                     <TextView
                         android:id="@+id/btnHeroWatch"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="▶  СМОТРЕТЬ"
-                        android:textSize="11.5sp"
+                        android:gravity="center_vertical"
+                        android:text="СМОТРЕТЬ"
+                        android:textSize="11sp"
                         android:paddingLeft="16dp"
-                        android:paddingRight="16dp"
-                        android:paddingTop="8dp"
-                        android:paddingBottom="8dp" />
+                        android:paddingRight="18dp"
+                        android:paddingTop="9dp"
+                        android:paddingBottom="9dp" />
 
                     <LinearLayout
                         android:id="@+id/heroDots"
@@ -166,12 +167,12 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:layout_marginTop="14dp">
+        android:layout_marginTop="16dp">
 
         <EditText
             android:id="@+id/etSearch"
             android:layout_width="0dp"
-            android:layout_height="42dp"
+            android:layout_height="44dp"
             android:layout_weight="1"
             android:hint="Поиск фильмов, сериалов, аниме..."
             android:textSize="13sp"
@@ -183,10 +184,10 @@
         <TextView
             android:id="@+id/btnSearchGo"
             android:layout_width="wrap_content"
-            android:layout_height="42dp"
+            android:layout_height="44dp"
             android:gravity="center"
             android:text="НАЙТИ"
-            android:textSize="11sp"
+            android:textSize="10.5sp"
             android:paddingLeft="14dp"
             android:paddingRight="14dp"
             android:layout_marginLeft="8dp" />
@@ -194,11 +195,11 @@
         <TextView
             android:id="@+id/btnFilters"
             android:layout_width="wrap_content"
-            android:layout_height="42dp"
-            android:gravity="center"
-            android:text="⚙"
-            android:textSize="16sp"
-            android:paddingLeft="14dp"
+            android:layout_height="44dp"
+            android:gravity="center_vertical"
+            android:text="ФИЛЬТРЫ"
+            android:textSize="10.5sp"
+            android:paddingLeft="12dp"
             android:paddingRight="14dp"
             android:layout_marginLeft="8dp" />
     </LinearLayout>
@@ -209,6 +210,6 @@
         android:layout_height="wrap_content"
         android:textSize="10.5sp"
         android:letterSpacing="0.06"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="14dp"
         android:layout_marginBottom="4dp" />
 </LinearLayout>

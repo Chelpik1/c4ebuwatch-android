@@ -88,11 +88,10 @@ public final class CatalogApi {
                 u.append("&sort_by=popularity.desc");
             }
 
-            if ("movie".equals(media)) u.append("&primary_release_date.lte=").append(today);
-            else u.append("&first_air_date.lte=").append(today);
-
-            if (f.yearFrom > 0) u.append("movie".equals(media) ? "&primary_release_date.gte=" : "&first_air_date.gte=").append(f.yearFrom).append("-01-01");
-            if (f.yearTo > 0) u.append("movie".equals(media) ? "&primary_release_date.lte=" : "&first_air_date.lte=").append(f.yearTo).append("-12-31");
+            String lteDate = (f.yearTo > 0 && f.yearTo < 2027) ? (f.yearTo + "-12-31") : today;
+            if ("movie".equals(media)) u.append("&primary_release_date.lte=").append(lteDate);
+            else u.append("&first_air_date.lte=").append(lteDate);
+            if (f.yearFrom > 1900) u.append("movie".equals(media) ? "&primary_release_date.gte=" : "&first_air_date.gte=").append(f.yearFrom).append("-01-01");
             if (f.minRating > 0.1) u.append("&vote_average.gte=").append(f.minRating);
 
             int minVotes = "turkish".equals(tab) ? 10 : ("rating".equals(f.sort) ? 120 : 60);

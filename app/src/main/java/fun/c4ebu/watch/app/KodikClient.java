@@ -16,16 +16,19 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * Kodik API search + direct ad-free HLS/MP4 stream extractor.
- * Ported directly from KomboKowatch (server.ts):
- * - Searches kodik-api.com by kinopoisk_id / imdb_id / title.
- * - Extracts signed urlParams, videoId/videoHash/videoType, and skipButton segments.
- * - POSTs to /ftor (fallback /gvi on 404).
- * - Decodes Caesar-shifted Base64 stream URLs.
+ * Strict Kodik API search + direct ad-free HLS/MP4 stream extractor.
+ * Matches original c4ebuwatch film.js strictly:
+ * 1. Search by kinopoisk_id with exact kinopoisk_id verification.
+ * 2. Search by imdb_id with exact imdb_id verification.
+ * 3. Search by title with strict=true + exact normalized title & year (+/-1) filter
+ *    anchored to a single kinopoisk_id (never mixes random unrelated movies/dramas!).
  */
 public final class KodikClient {
 
     private static final int[] COMMON_SHIFTS = new int[] { 18, 13, 11, 14, 7, 5, 20 };
+    private static final String KODIK_MOVIE_TYPES = "foreign-movie,russian-movie,soviet-cartoon,foreign-cartoon,russian-cartoon,anime";
+    private static final String KODIK_SERIAL_TYPES = "foreign-serial,russian-serial,multi-part-film,cartoon-serial,anime-serial";
+    private static final String KODIK_ALL_TYPES = KODIK_MOVIE_TYPES + "," + KODIK_SERIAL_TYPES;
 
     public static class KodikTranslation implements Serializable {
         public String translationId = "";
@@ -47,105 +50,163 @@ public final class KodikClient {
         public String error = "";
     }
 
+    private static String normTitle(String s) {
+        if (s == null) return "";
+        return s.toLowerCase(Locale.ROOT)
+            .replace('ё', 'е')
+            .replaceAll("[^\\p{L}\\p{N}]+", " ")
+            .trim();
+    }
+
+    private static JSONArray queryKodik(String params) {
+        Map<String, String> h = new HashMap<String, String>();
+        h.put("Accept", "application/json");
+        for (String token : Config.KODIK_TOKENS) {
+            try {
+                String url = "https://kodik-api.com/search?token=" + HttpUtil.enc(token)
+                    + "&with_episodes=true&with_material_data=true&limit=100&" + params;
+                HttpUtil.Response r = HttpUtil.get(url, h, 8500);
+                if (r.code >= 200 && r.code < 300 && r.body != null && r.body.trim().startsWith("{")) {
+                    JSONArray arr = new JSONObject(r.body).optJSONArray("results");
+                    if (arr != null) return arr;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
     public static List<KodikTranslation> search(TitleItem item) {
         List<KodikTranslation> out = new ArrayList<KodikTranslation>();
         if (item == null) return out;
 
-        for (String token : Config.KODIK_TOKENS) {
-            try {
-                StringBuilder url = new StringBuilder("https://kodik-api.com/search?token=");
-                url.append(HttpUtil.enc(token));
-                url.append("&with_episodes=true&with_material_data=true&limit=100");
-                if (!item.kpId.isEmpty()) {
-                    url.append("&kinopoisk_id=").append(HttpUtil.enc(item.kpId));
-                } else if (!item.imdbId.isEmpty()) {
-                    url.append("&imdb_id=").append(HttpUtil.enc(item.imdbId));
-                } else if (!item.title.isEmpty()) {
-                    url.append("&title=").append(HttpUtil.enc(item.title));
-                } else {
-                    return out;
-                }
+        List<JSONObject> matched = new ArrayList<JSONObject>();
 
-                Map<String, String> h = new HashMap<String, String>();
-                h.put("Accept", "application/json");
-                HttpUtil.Response r = HttpUtil.get(url.toString(), h, 9000);
-                if (r.code < 200 || r.code >= 300 || r.body == null || r.body.trim().isEmpty()) {
-                    continue;
-                }
-                JSONObject json = new JSONObject(r.body);
-                JSONArray results = json.optJSONArray("results");
-                if (results == null || results.length() == 0) {
-                    // Fallback by title if kpId/imdbId returned empty
-                    if (!item.kpId.isEmpty() || !item.imdbId.isEmpty()) {
-                        String tUrl = "https://kodik-api.com/search?token=" + HttpUtil.enc(token)
-                            + "&with_episodes=true&with_material_data=true&limit=50&title="
-                            + HttpUtil.enc(item.title);
-                        HttpUtil.Response r2 = HttpUtil.get(tUrl, h, 8000);
-                        if (r2.code >= 200 && r2.code < 300 && r2.body != null) {
-                            results = new JSONObject(r2.body).optJSONArray("results");
-                        }
+        // 1. Strict search by Kinopoisk ID
+        if (item.kpId != null && !item.kpId.trim().isEmpty()) {
+            String kp = item.kpId.trim();
+            JSONArray arr = queryKodik("kinopoisk_id=" + HttpUtil.enc(kp));
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject r = arr.optJSONObject(i);
+                    if (r != null && kp.equals(String.valueOf(r.opt("kinopoisk_id")))) {
+                        matched.add(r);
                     }
                 }
-                if (results == null) continue;
-
-                Map<String, KodikTranslation> dedup = new LinkedHashMap<String, KodikTranslation>();
-                for (int i = 0; i < results.length(); i++) {
-                    JSONObject o = results.optJSONObject(i);
-                    if (o == null) continue;
-                    String link = o.optString("link", "");
-                    if (link.isEmpty()) continue;
-                    if (link.startsWith("//")) link = "https:" + link;
-
-                    JSONObject tr = o.optJSONObject("translation");
-                    String trId = tr != null ? String.valueOf(tr.opt("id")) : ("t_" + i);
-                    String voice = tr != null ? tr.optString("title", "Озвучка") : "Озвучка";
-                    String key = trId + "|" + voice;
-
-                    KodikTranslation kt = new KodikTranslation();
-                    kt.translationId = trId;
-                    kt.voiceTitle = voice;
-                    kt.link = link;
-                    kt.quality = o.optString("quality", "");
-                    kt.type = o.optString("type", "");
-                    kt.episodesCount = Math.max(1, o.optInt("episodes_count", 1));
-
-                    JSONObject seasons = o.optJSONObject("seasons");
-                    if (seasons != null) {
-                        JSONArray sKeys = seasons.names();
-                        if (sKeys != null) {
-                            for (int sIdx = 0; sIdx < sKeys.length(); sIdx++) {
-                                String sNum = sKeys.optString(sIdx);
-                                JSONObject sObj = seasons.optJSONObject(sNum);
-                                if (sObj == null) continue;
-                                JSONObject eps = sObj.optJSONObject("episodes");
-                                if (eps == null) continue;
-                                JSONArray eKeys = eps.names();
-                                if (eKeys == null) continue;
-                                for (int eIdx = 0; eIdx < eKeys.length(); eIdx++) {
-                                    String eNum = eKeys.optString(eIdx);
-                                    String eLink = eps.optString(eNum, "");
-                                    if (!eLink.isEmpty()) {
-                                        if (eLink.startsWith("//")) eLink = "https:" + eLink;
-                                        String label = "S" + sNum + "E" + eNum;
-                                        kt.episodes.add(label);
-                                        kt.episodeLinks.put(label, eLink);
-                                    }
-                                }
-                            }
-                            if (!kt.episodes.isEmpty()) {
-                                kt.episodesCount = kt.episodes.size();
-                            }
-                        }
-                    }
-
-                    if (!dedup.containsKey(key) || kt.episodesCount > dedup.get(key).episodesCount) {
-                        dedup.put(key, kt);
-                    }
-                }
-                out.addAll(dedup.values());
-                if (!out.isEmpty()) return out;
-            } catch (Throwable ignored) {}
+            }
         }
+
+        // 2. Strict search by IMDB ID
+        if (matched.isEmpty() && item.imdbId != null && !item.imdbId.trim().isEmpty()) {
+            String imdb = item.imdbId.trim();
+            JSONArray arr = queryKodik("imdb_id=" + HttpUtil.enc(imdb));
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject r = arr.optJSONObject(i);
+                    if (r != null && imdb.equalsIgnoreCase(r.optString("imdb_id", ""))) {
+                        matched.add(r);
+                    }
+                }
+            }
+        }
+
+        // 3. Strict search by exact normalized title + year (+/-1), anchored to single release
+        if (matched.isEmpty() && item.title != null && !item.title.trim().isEmpty()) {
+            String types = item.isSeriesLike() ? KODIK_SERIAL_TYPES : KODIK_MOVIE_TYPES;
+            JSONArray arr = queryKodik("title=" + HttpUtil.enc(item.title.trim()) + "&strict=true&types=" + HttpUtil.enc(types));
+            if (arr == null || arr.length() == 0) {
+                arr = queryKodik("title=" + HttpUtil.enc(item.title.trim()) + "&strict=true&types=" + HttpUtil.enc(KODIK_ALL_TYPES));
+            }
+            if (arr != null && arr.length() > 0) {
+                String tNorm = normTitle(item.title);
+                String oNorm = normTitle(item.origTitle);
+                List<JSONObject> exact = new ArrayList<JSONObject>();
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject r = arr.optJSONObject(i);
+                    if (r == null) continue;
+                    JSONObject md = r.optJSONObject("material_data");
+                    String rt = normTitle(r.optString("title", md != null ? md.optString("title", "") : ""));
+                    String ro = normTitle(r.optString("title_orig", md != null ? md.optString("title_en", "") : ""));
+                    boolean titleOk = (!tNorm.isEmpty() && (rt.equals(tNorm) || ro.equals(tNorm)))
+                        || (!oNorm.isEmpty() && (rt.equals(oNorm) || ro.equals(oNorm)));
+                    int rYear = r.optInt("year", 0);
+                    boolean yearOk = (item.year <= 0 || rYear <= 0 || Math.abs(rYear - item.year) <= 1);
+                    if (titleOk && yearOk) {
+                        exact.add(r);
+                    }
+                }
+                if (!exact.isEmpty()) {
+                    String anchorKp = "";
+                    for (JSONObject r : exact) {
+                        String kp = r.optString("kinopoisk_id", "");
+                        if (!kp.isEmpty() && !"null".equals(kp)) { anchorKp = kp; break; }
+                    }
+                    if (!anchorKp.isEmpty()) {
+                        for (JSONObject r : exact) {
+                            if (anchorKp.equals(r.optString("kinopoisk_id", ""))) matched.add(r);
+                        }
+                    } else {
+                        matched.addAll(exact);
+                    }
+                }
+            }
+        }
+
+        if (matched.isEmpty()) return out;
+
+        Map<String, KodikTranslation> dedup = new LinkedHashMap<String, KodikTranslation>();
+        for (int i = 0; i < matched.size(); i++) {
+            JSONObject o = matched.get(i);
+            String link = o.optString("link", "");
+            if (link.isEmpty()) continue;
+            if (link.startsWith("//")) link = "https:" + link;
+
+            JSONObject tr = o.optJSONObject("translation");
+            String trId = tr != null ? String.valueOf(tr.opt("id")) : ("t_" + i);
+            String voice = tr != null ? tr.optString("title", "Озвучка") : "Озвучка";
+            String key = trId + "|" + voice;
+
+            KodikTranslation kt = new KodikTranslation();
+            kt.translationId = trId;
+            kt.voiceTitle = voice;
+            kt.link = link;
+            kt.quality = o.optString("quality", "");
+            kt.type = o.optString("type", "");
+            kt.episodesCount = Math.max(1, o.optInt("episodes_count", 1));
+
+            JSONObject seasons = o.optJSONObject("seasons");
+            if (seasons != null) {
+                JSONArray sKeys = seasons.names();
+                if (sKeys != null) {
+                    for (int sIdx = 0; sIdx < sKeys.length(); sIdx++) {
+                        String sNum = sKeys.optString(sIdx);
+                        JSONObject sObj = seasons.optJSONObject(sNum);
+                        if (sObj == null) continue;
+                        JSONObject eps = sObj.optJSONObject("episodes");
+                        if (eps == null) continue;
+                        JSONArray eKeys = eps.names();
+                        if (eKeys == null) continue;
+                        for (int eIdx = 0; eIdx < eKeys.length(); eIdx++) {
+                            String eNum = eKeys.optString(eIdx);
+                            String eLink = eps.optString(eNum, "");
+                            if (!eLink.isEmpty()) {
+                                if (eLink.startsWith("//")) eLink = "https:" + eLink;
+                                String label = "S" + sNum + "E" + eNum;
+                                kt.episodes.add(label);
+                                kt.episodeLinks.put(label, eLink);
+                            }
+                        }
+                    }
+                    if (!kt.episodes.isEmpty()) {
+                        kt.episodesCount = kt.episodes.size();
+                    }
+                }
+            }
+
+            if (!dedup.containsKey(key) || kt.episodesCount > dedup.get(key).episodesCount) {
+                dedup.put(key, kt);
+            }
+        }
+        out.addAll(dedup.values());
         return out;
     }
 
@@ -178,7 +239,6 @@ public final class KodikClient {
             }
             String html = pageRes.body;
 
-            // 1. urlParams
             JSONObject urlParams = new JSONObject();
             Matcher upm = Pattern.compile("urlParams\\s*=\\s*['\"]?(\\{[^']+\\})['\"]?").matcher(html);
             if (upm.find()) {
@@ -194,7 +254,6 @@ public final class KodikClient {
             try { refVal = URLDecoder.decode(refRaw, "UTF-8"); } catch (Throwable ignored) {}
             String refSignVal = optParam(urlParams, "ref_sign", findGroup(html, "var\\s+ref_sign\\s*=\\s*[\"']([^\"']+)[\"']"), "");
 
-            // 2. Episode & ID / Hash / Type
             String epNum = (requestedEpisode != null && !requestedEpisode.isEmpty()) ? requestedEpisode : "1";
             try {
                 URL u = new URL(cleanUrl);
@@ -259,10 +318,8 @@ public final class KodikClient {
                 return res;
             }
 
-            // 3. Skip segments (opening / ending)
             res.skipSegments.addAll(parseSkipSegments(html));
 
-            // 4. POST to /ftor (fallback /gvi on 404)
             String form = "d=" + HttpUtil.enc(dVal)
                 + "&d_sign=" + HttpUtil.enc(dSignVal)
                 + "&pd=" + HttpUtil.enc(pdVal)

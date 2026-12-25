@@ -95,7 +95,7 @@ public final class ReleaseWatchStore {
 
         List<WaitItem> list = getAll(ctx);
         boolean changed = false;
-        boolean vpnOn = VpnHelper.isVpnActive(ctx);
+        boolean vpnOn = !VpnHelper.checkIpRegion(ctx, false).isRussian;
         for (WaitItem w : list) {
             if (w.notified) continue;
             List<JacRedClient.TorrentItem> found = vpnOn
@@ -127,7 +127,7 @@ public final class ReleaseWatchStore {
             Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(ctx, CHANNEL_ID)
                 : new Notification.Builder(ctx);
-            b.setSmallIcon(R.drawable.ic_launcher)
+            b.setSmallIcon(R.drawable.ic_bell)
                 .setContentTitle("Появился релиз: " + w.title)
                 .setContentText("Найдена раздача (сидов: " + seeds + "). Открой c4ebuwatch!")
                 .setAutoCancel(true)

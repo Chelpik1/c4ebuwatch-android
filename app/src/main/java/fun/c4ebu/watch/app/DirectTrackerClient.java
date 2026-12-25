@@ -80,7 +80,7 @@ public final class DirectTrackerClient {
                 }
             });
 
-            List<Future<List<JacRedClient.TorrentItem>>> futures = pool.invokeAll(tasks, 14, TimeUnit.SECONDS);
+            List<Future<List<JacRedClient.TorrentItem>>> futures = pool.invokeAll(tasks, 15, TimeUnit.SECONDS);
             for (Future<List<JacRedClient.TorrentItem>> f : futures) {
                 if (f.isDone() && !f.isCancelled()) {
                     try {
@@ -122,7 +122,7 @@ public final class DirectTrackerClient {
             } catch (Throwable ignored) {}
             long ms = System.currentTimeMillis() - t0;
             String shortName = h.replace("https://", "");
-            sb.append(shortName).append(": ").append(ok ? (ms + " мс ✓") : "недоступно ✗").append("\n");
+            sb.append(shortName).append(": ").append(ok ? (ms + " мс (OK)") : "недоступно").append("\n");
         }
         return sb.toString().trim();
     }
