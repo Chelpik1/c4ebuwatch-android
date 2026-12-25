@@ -62,6 +62,15 @@ public final class ReleaseWatchStore {
         return false;
     }
 
+    public static void remove(Context ctx, String id) {
+        if (ctx == null || id == null || id.isEmpty()) return;
+        List<WaitItem> list = getAll(ctx);
+        for (int i = list.size() - 1; i >= 0; i--) {
+            if (list.get(i).id.equals(id)) list.remove(i);
+        }
+        persist(ctx, list);
+    }
+
     public static boolean toggle(Context ctx, TitleItem item) {
         if (ctx == null || item == null) return false;
         String id = item.getUniqueKey();

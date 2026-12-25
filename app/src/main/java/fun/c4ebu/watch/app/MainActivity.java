@@ -249,7 +249,7 @@ public class MainActivity extends Activity {
         }
         executor.execute(new Runnable() {
             @Override public void run() {
-                lastIpRegion = VpnHelper.checkIpRegion(false);
+                lastIpRegion = VpnHelper.checkIpRegion(MainActivity.this, false);
                 ReleaseWatchStore.checkPendingReleases(MainActivity.this);
             }
         });
@@ -657,7 +657,7 @@ public class MainActivity extends Activity {
             info.addView(tt);
 
             TextView ts = new TextView(this);
-            String voice = (h.voiceover != null && !h.voiceover.isEmpty()) ? (h.voiceover + " · ") : "";
+            String voice = (h.voice != null && !h.voice.isEmpty()) ? (h.voice + " · ") : "";
             ts.setText(voice + (h.episodeTitle.isEmpty() ? "" : h.episodeTitle + " · ") + h.getRemaining());
             ts.setTextSize(10);
             ts.setTextColor(p.muted);
@@ -818,10 +818,10 @@ public class MainActivity extends Activity {
             btnWatch.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (ReleaseWatchStore.isWatching(MainActivity.this, titleObj.getUniqueKey())) {
-                        ReleaseWatchStore.removeWatch(MainActivity.this, titleObj.getUniqueKey());
+                        ReleaseWatchStore.remove(MainActivity.this, titleObj.getUniqueKey());
                         Toast.makeText(MainActivity.this, "Убрано из ожидания", Toast.LENGTH_SHORT).show();
                     } else {
-                        ReleaseWatchStore.addWatch(MainActivity.this, titleObj);
+                        ReleaseWatchStore.toggle(MainActivity.this, titleObj);
                         Toast.makeText(MainActivity.this, "Уведомим, когда выйдет на торрентах", Toast.LENGTH_SHORT).show();
                     }
                     renderAnnouncements();
@@ -1063,7 +1063,7 @@ public class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, "Проверяем IP...", Toast.LENGTH_SHORT).show();
                 executor.execute(new Runnable() {
                     @Override public void run() {
-                        lastIpRegion = VpnHelper.checkIpRegion(true);
+                        lastIpRegion = VpnHelper.checkIpRegion(MainActivity.this, true);
                         ui.post(new Runnable() {
                             @Override public void run() { renderSettingsScreen(); }
                         });
@@ -1093,7 +1093,7 @@ public class MainActivity extends Activity {
         settingsList.addView(netCard);
 
         // 4. Awaited Releases Card
-        List<ReleaseWatchStore.WatchEntry> watches = ReleaseWatchStore.getAll(this);
+        List<ReleaseWatchStore.WaitItem> watches = ReleaseWatchStore.getAll(this);
         addSettingsLabel(settingsList, "ОЖИДАЕМЫЕ РЕЛИЗЫ (" + watches.size() + ")");
         LinearLayout watchCard = new LinearLayout(this);
         watchCard.setOrientation(LinearLayout.VERTICAL);
@@ -1108,7 +1108,7 @@ public class MainActivity extends Activity {
             watchCard.addView(em);
         } else {
             for (int i = 0; i < watches.size(); i++) {
-                final ReleaseWatchStore.WatchEntry w = watches.get(i);
+                final ReleaseWatchStore.WaitItem w = watches.get(i);
                 LinearLayout row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1136,7 +1136,7 @@ public class MainActivity extends Activity {
                 wDel.setBackground(ThemeManager.makePill(this, false));
                 wDel.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        ReleaseWatchStore.removeWatch(MainActivity.this, w.key);
+                        ReleaseWatchStore.remove(MainActivity.this, w.id);
                         renderSettingsScreen();
                     }
                 });
